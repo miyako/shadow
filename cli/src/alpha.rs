@@ -30,7 +30,7 @@ pub fn color_mask(
     opacity: f64,
 ) -> RgbaImage {
     let mut img = RgbaImage::new(width, height);
-    let scale = (opacity * 255.0).round() as f64;
+    let scale = (opacity * 255.0).round();
     for y in 0..height {
         for x in 0..width {
             let idx = (y as usize) * (width as usize) + (x as usize);

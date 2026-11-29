@@ -34,11 +34,11 @@ pub fn blur_alpha_only(img: &RgbaImage, sigma: f32) -> RgbaImage {
 
     // Reconstruct RGBA with blurred alpha
     let mut result = RgbaImage::new(w, h);
-    for i in 0..h_us * w_us {
+    for (i, &a) in alpha_data.iter().enumerate() {
         let x = (i % w_us) as u32;
         let y = (i / w_us) as u32;
         let p = img.get_pixel(x, y);
-        result.put_pixel(x, y, Rgba([p.0[0], p.0[1], p.0[2], alpha_data[i]]));
+        result.put_pixel(x, y, Rgba([p.0[0], p.0[1], p.0[2], a]));
     }
 
     result
@@ -112,10 +112,10 @@ pub fn blur_gray(img: &GrayImage, sigma: f32) -> GrayImage {
     blur_single_channel(&mut data, w_us, h_us, sigma);
 
     let mut result = GrayImage::new(w, h);
-    for i in 0..h_us * w_us {
+    for (i, &v) in data.iter().enumerate() {
         let x = (i % w_us) as u32;
         let y = (i / w_us) as u32;
-        result.put_pixel(x, y, image::Luma([data[i]]));
+        result.put_pixel(x, y, image::Luma([v]));
     }
     result
 }
