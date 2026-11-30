@@ -8,5 +8,11 @@
     "url": "https://github.com/miyako/shadow.git"
   },
   "keywords": ["4d", "image", "shadow", "rust", "cli"],
-  "author": "miyako"
+  "author": "miyako",
+  "readme": "README.md",
+  "documentation": {
+    "en": "README.md",
+    "ja": "README.ja.md",
+    "fr": "README.fr.md"
+  }
 }

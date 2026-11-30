@@ -1,2 +1,269 @@
 # shadow
-Generate shadow effect for image
+
+**Generate shadow effects for images** — a fast, self-contained Rust CLI, also packaged as a 4D component.
+
+[English](README.md) · [日本語](README.ja.md) · [Français](README.fr.md)
+
+---
+
+![Drop shadow](docs/images/drop.png)
+
+## What it does
+
+`shadow-cli` takes an image with an alpha channel and produces a shadow behind it — the kind of depth
+cue you see under buttons, cards, icons, and floating panels.
+
+Six shadow styles are available:
+
+| Type | Description |
+|------|-------------|
+| `drop` | The classic elevation shadow — offset, blurred, composited beneath the object |
+| `contact` | Tight ground shadow for an object resting on a surface |
+| `curved` | Object lifting or curling away from a surface along one edge |
+| `long` | Dramatic directional shadow cast at a fixed angle |
+| `perspective` | Shadow projected onto a ground plane from a virtual light source |
+| `inner` | Inset shadow — darkens the inside edge of the shape |
+
+All six are built from the same foundation: extract the image's alpha channel to obtain a silhouette,
+then transform, blur, and colour it.
+
+## Examples
+
+### Drop
+
+A soft shadow offset down and to the right, as if lit from the upper left.
+
+```bash
+shadow-cli generate --input icon.png --output icon_shadowed.png \
+  --type drop --blur 12 --opacity 0.4 --offset-x 8 --offset-y 8
+```
+
+![Drop shadow](docs/images/drop.png)
+
+### Contact
+
+A tight shadow hugging the base of the object — useful for grounding UI elements.
+
+```bash
+shadow-cli generate --input icon.png --output contact.png \
+  --type contact --blur 6 --opacity 0.5
+```
+
+![Contact shadow](docs/images/contact.png)
+
+### Curved
+
+The object appears to lift off the surface, with the shadow curving away beneath it.
+
+```bash
+shadow-cli generate --input icon.png --output curved.png \
+  --type curved --edge bottom --curve-depth 25 --blur 4 --opacity 0.4
+```
+
+![Curved shadow](docs/images/curved.png)
+
+### Long
+
+An elongated shadow sweeping across the canvas at 45°.
+
+```bash
+shadow-cli generate --input icon.png --output long.png \
+  --type long --angle 45 --fade linear --opacity 0.3
+```
+
+![Long shadow](docs/images/long.png)
+
+### Perspective
+
+A shadow cast onto a ground plane, stretched away from a virtual light source.
+
+```bash
+shadow-cli generate --input icon.png --output perspective.png \
+  --type perspective --light-x=-1 --light-y=-1 --light-z=30 --blur 6 --opacity 0.4
+```
+
+![Perspective shadow](docs/images/perspective.png)
+
+### Inner
+
+An inset shadow that darkens the inside of the shape's edge — the classic "pressed button" look.
+
+```bash
+shadow-cli generate --input icon.png --output inner.png \
+  --type inner --blur 10 --opacity 0.6 --offset-x 4 --offset-y 4
+```
+
+![Inner shadow](docs/images/inner.png)
+
+## Installation
+
+### Download a release
+
+Grab the archive for your platform from [GitHub Releases](https://github.com/miyako/shadow/releases):
+
+| Platform | Asset |
+|----------|-------|
+| macOS (Apple Silicon + Intel) | `shadow-cli-macos-universal.zip` |
+| Windows x64 | `shadow-cli-windows-x64.zip` |
+
+macOS binaries are code-signed with a Developer ID and notarized by Apple, so Gatekeeper will not
+warn you.
+
+```bash
+unzip shadow-cli-macos-universal.zip
+chmod +x shadow-cli
+sudo mv shadow-cli /usr/local/bin/
+```
+
+### Build from source
+
+Requires Rust 1.99 or newer.
+
+```bash
+git clone https://github.com/miyako/shadow.git
+cd shadow/cli
+cargo build --release
+# binary at cli/target/release/shadow-cli
+```
+
+### Use as a 4D component
+
+The `component/shadow/` directory contains a 4D component that wraps the CLI. See
+[Documentation/Classes/Generator.md](component/shadow/Documentation/Classes/Generator.md) for the API.
+
+## Usage
+
+```
+shadow-cli <COMMAND>
+
+Commands:
+  generate     Generate a shadow and composite with the original image
+  shadow-only  Output only the shadow layer (no original)
+  capabilities List supported shadow types and parameters
+  selftest     Run internal self-verification
+  help         Print this message or the help of the given subcommand(s)
+```
+
+### Input and output
+
+Both `--input` and `--output` accept a file path, or `-` to read from stdin / write to stdout.
+
+```bash
+# Pipe an image in and get the result back on stdout
+cat icon.png | shadow-cli generate --input - --output - --type drop > out.png
+```
+
+Supported input formats: **PNG, JPEG, WebP, BMP, GIF, TIFF**.
+Supported output formats: **PNG, JPEG, WebP, BMP, GIF, TIFF** (select with `--format`).
+
+> **Note** — JPEG has no alpha channel. Transparent areas are composited onto white when
+> encoding to JPEG.
+
+### Options
+
+| Option | Type | Default | Applies to |
+|--------|------|---------|------------|
+| `--type` | `drop` \| `contact` \| `curved` \| `long` \| `perspective` \| `inner` | `drop` | all |
+| `--opacity` | float 0.0–1.0 | `0.5` | all |
+| `--offset-x` | int (px) | `5` | drop, inner |
+| `--offset-y` | int (px) | `5` | drop, inner |
+| `--blur` | float (σ px) | `10` | drop, contact, curved, inner, perspective |
+| `--color` | `#RRGGBB` or `#RRGGBBAA` | `#000000` | all |
+| `--scale` | float | `1.0` | drop, contact |
+| `--angle` | int (deg) | `45` | long |
+| `--length` | int (px) or `auto` | `auto` | long |
+| `--fade` | `linear` \| `exp` \| `none` | `linear` | long |
+| `--edge` | `top` \| `bottom` \| `left` \| `right` | `bottom` | curved |
+| `--curve-depth` | float (px) | `20` | curved |
+| `--light-x` | float | `-1` | perspective |
+| `--light-y` | float | `-1` | perspective |
+| `--light-z` | float | `40` | perspective |
+| `--canvas-expand` | int (px) | `20` | all |
+| `--format` | `png` \| `jpeg` \| `webp` \| `bmp` \| `gif` \| `tiff` | `png` | all |
+| `--background` | hex colour or `transparent` | `transparent` | all |
+| `--shadow-only` | flag | off | all |
+
+> **Tip** — Negative numeric values need the `=` form: `--light-x=-1`, not `--light-x -1`.
+
+### JSON protocol
+
+Every command prints a single line of JSON on stdout:
+
+```json
+{"protocol":1,"ok":true,"output":"icon_shadowed.png","width":296,"height":296}
+```
+
+Errors go to stderr as JSON, with a distinct exit code:
+
+| Exit code | Meaning | Error code |
+|-----------|---------|------------|
+| `0` | Success | — |
+| `2` | Invalid arguments | `E_ARGS` |
+| `3` | I/O failure (missing file, permissions) | `E_IO` |
+| `1` | Runtime failure (decode, encode, processing) | `E_RUNTIME` |
+
+```json
+{"protocol":1,"error":{"code":"E_ARGS","message":"invalid format: bmp (expected png/jpeg/webp/bmp/gif/tiff)"}}
+```
+
+## Algorithm notes
+
+Each shadow type is a distinct pipeline over the alpha-derived silhouette:
+
+- **Drop** — silhouette → colour flood at target opacity → translate by (x, y) → Gaussian blur →
+  composite beneath the original.
+- **Contact** — silhouette → dilate slightly to widen the base → tight blur → composite beneath.
+- **Curved** — the silhouette's bounding edge becomes a quadratic Bézier; the region between the
+  curve and the edge is filled with a gradient that fades away from the object.
+- **Long** — boundary pixels are traced along a ray at the given angle; each ray is filled with a
+  gradient from full opacity at the edge to zero at its terminus.
+- **Perspective** — the silhouette is projected onto a ground plane using a pinhole camera model
+  with a virtual light at (light-x, light-y, light-z); the projected region is blurred.
+- **Inner** — the silhouette is offset, blurred, and subtracted from itself, leaving a gradient that
+  is strongest at the edge and fades to nothing toward the centre; clipped to the shape interior.
+
+The parameter model deliberately mirrors the semantics of the SVG Filter Effects Module
+(`feDropShadow`, `feOffset`, `feGaussianBlur`, `feFlood`), so the concepts transfer — but the
+implementation is purely raster.
+
+## Development
+
+```bash
+# Unit tests
+cd cli && cargo test
+
+# Full local acceptance gate (unit tests, contract tests, selftest, component structure, resources)
+python3 scripts/accept_local.py
+
+# CLI contract tests only
+python3 tests/test_cli.py
+
+# Component structure + host contract
+python3 scripts/test_4d.py
+```
+
+### Project layout
+
+```
+shadow/
+├── cli/                    # Rust CLI source
+│   └── src/
+│       ├── main.rs         # Argument parsing and command dispatch
+│       ├── protocol.rs     # JSON protocol v1
+│       ├── image_io.rs     # Image decoding and encoding
+│       ├── alpha.rs        # Alpha channel operations (masks)
+│       ├── blur.rs         # Gaussian blur
+│       ├── composite.rs    # Canvas expansion and layer compositing
+│       └── shadow/         # One module per shadow type
+├── component/shadow/       # 4D component wrapper
+├── tests/                  # Contract tests and fixtures
+├── scripts/                # Build, package, and acceptance scripts
+└── docs/images/            # README artwork
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+Third-party Rust crates retain their own licenses (MIT, MIT/Apache-2.0); notices are collected in
+`component/shadow/Resources/licenses/`.
