@@ -8,47 +8,48 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: write
+
 jobs:
   bump:
     name: Bump version to ${{ github.event.inputs.version }}
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ github.event.inputs.version }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate version
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '$VERSION' (expected semver, e.g. 0.1.0)"
+            exit 2
+          fi
+
       - name: Update version in Cargo.toml
         run: |
-          sed -i 's/^version = ".*"/version = "${{ github.event.inputs.version }}"/' cli/Cargo.toml
+          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" cli/Cargo.toml
 
-      - name: Update version in template.json
+      - name: Update version in template.json and package.json
         run: |
-          python3 -c "
-          import json
-          with open('template.json') as f:
-              d = json.load(f)
-          d['version'] = '${{ github.event.inputs.version }}'
-          with open('template.json', 'w') as f:
-              json.dump(d, f, indent=2)
-          "
-
-      - name: Update version in package.json
-        run: |
-          python3 -c "
-          import json
-          with open('package.json') as f:
-              d = json.load(f)
-          d['version'] = '${{ github.event.inputs.version }}'
-          with open('package.json', 'w') as f:
-              json.dump(d, f, indent=2)
-          "
+          for f in template.json package.json; do
+            sed -i -E "s/^(  \"version\": )\"[^\"]*\"/\1\"$VERSION\"/" "$f"
+            grep -q "^  \"version\": \"$VERSION\"" "$f" || { echo "::error::Failed to update $f"; exit 1; }
+          done
 
       - name: Update version in protocol.rs
         run: |
-          sed -i 's/pub const CLI_VERSION: &str = ".*"/pub const CLI_VERSION: \&str = "${{ github.event.inputs.version }}"/' cli/src/protocol.rs
+          sed -i "s/pub const CLI_VERSION: &str = \".*\"/pub const CLI_VERSION: \&str = \"$VERSION\"/" cli/src/protocol.rs
 
       - name: Commit version bump
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "chore: bump version to ${{ github.event.inputs.version }}"
+          if git diff --cached --quiet; then
+            echo "Already at version $VERSION; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore: bump version to $VERSION"
           git push
