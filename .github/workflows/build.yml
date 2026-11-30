@@ -7,11 +7,32 @@ on:
         description: "Release tag (e.g. 0.1.0)"
         required: true
         type: string
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # macOS: build universal binary, code-sign with Developer ID, notarize, staple
+  # ───────────────────────────────────────────────────────────────────────────
   build-macos:
-    name: Build macOS Universal
+    name: macOS Universal (signed + notarized)
     runs-on: macos-latest
+    env:
+      # The Developer ID Application certificate identity (e.g. "Developer ID Application: Your Name (TEAMID)")
+      SIGN_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_NOTARIZATION_PASSWORD: ${{ secrets.APPLE_NOTARIZATION_APP_PASSWORD }}
+      # Base64-encoded .p12 certificate
+      MACOS_CERT_P12: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE }}
+      # Password for the .p12 certificate
+      MACOS_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,11 +56,94 @@ jobs:
             cli/target/aarch64-apple-darwin/release/shadow-cli \
             cli/target/x86_64-apple-darwin/release/shadow-cli
           lipo -archs target/universal/shadow-cli
+          chmod +x target/universal/shadow-cli
 
+      # ── Import the Developer ID certificate into a temporary keychain ──────
+      - name: Import code-signing certificate
+        env:
+          P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
+        run: |
+          if [ -z "$P12_BASE64" ]; then
+            echo "::warning::APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE secret is not set; skipping signing."
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+
+          # Create a dedicated keychain so we don't pollute the runner default
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          # Import the .p12
+          P12_FILE="$RUNNER_TEMP/cert.p12"
+          echo "$P12_BASE64" | base64 --decode > "$P12_FILE"
+          security import "$P12_FILE" -P "$P12_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+
+          # Let codesign find this keychain
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "$(security list-keychains -d user | tr -d '"')"
+
+          # Persist the identity for later steps
+          echo "SIGN_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          echo "SIGN_KEYCHAIN_PASSWORD=$KEYCHAIN_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Code-sign the universal binary
+        if: env.SIGN_IDENTITY != ''
+        run: |
+          # Unlock the keychain for codesign
+          security unlock-keychain -p "$SIGN_KEYCHAIN_PASSWORD" "$SIGN_KEYCHAIN" 2>/dev/null || true
+
+          # Sign with hardened runtime, timestamp, and runtime options required for notarization
+          codesign --force --options runtime --timestamp \
+            --sign "$SIGN_IDENTITY" \
+            --verbose=2 \
+            target/universal/shadow-cli
+
+          # Verify the signature
+          codesign --verify --strict --verbose=2 target/universal/shadow-cli
+          echo "✓ Code-signing succeeded"
+
+      - name: Skip signing (no certificate configured)
+        if: env.SIGN_IDENTITY == ''
+        run: |
+          echo "::warning::No signing identity configured. Binary will be unsigned."
+          echo "Set these repository secrets to enable signing:"
+          echo "  APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE  (base64 .p12)"
+          echo "  APPLE_DEVELOPER_ID_APPLICATION_PASSWORD     (.p12 password)"
+          echo "  MACOS_SIGNING_IDENTITY                      (e.g. 'Developer ID Application: ...')"
+
+      # ── Notarize via Apple's notarytool, then staple the ticket ────────────
+      - name: Notarize the binary
+        if: env.SIGN_IDENTITY != '' && env.APPLE_ID != ''
+        run: |
+          set -euo pipefail
+
+          # Submit the binary to Apple's notary service
+          xcrun notarytool submit target/universal/shadow-cli \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_NOTARIZATION_PASSWORD" \
+            --wait \
+            --timeout 30m
+
+          echo "✓ Notarization succeeded"
+
+      - name: Staple the notarization ticket
+        if: env.SIGN_IDENTITY != '' && env.APPLE_ID != ''
+        run: |
+          xcrun stapler staple target/universal/shadow-cli
+          xcrun stapler validate target/universal/shadow-cli
+          echo "✓ Stapling succeeded"
+
+      # ── Package ────────────────────────────────────────────────────────────
       - name: Generate SHA256
         run: |
-          shasum -a 256 target/universal/shadow-cli > target/universal/shadow-cli.sha256
-          cat target/universal/shadow-cli.sha256
+          cd target/universal
+          shasum -a 256 shadow-cli > shadow-cli.sha256
+          cat shadow-cli.sha256
 
       - name: Zip universal binary
         run: |
@@ -52,8 +156,19 @@ jobs:
           name: shadow-cli-macos-universal
           path: target/universal/shadow-cli-macos-universal.zip
 
+      # ── Clean up the temporary keychain ────────────────────────────────────
+      - name: Clean up keychain
+        if: always()
+        run: |
+          if [ -n "${{ env.SIGN_KEYCHAIN }}" ]; then
+            security delete-keychain "${{ env.SIGN_KEYCHAIN }}" 2>/dev/null || true
+          fi
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Windows x64: build and package
+  # ───────────────────────────────────────────────────────────────────────────
   build-windows:
-    name: Build Windows x64
+    name: Windows x64
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,8 +198,11 @@ jobs:
           name: shadow-cli-windows-x64
           path: shadow-cli-windows-x64.zip
 
+  # ───────────────────────────────────────────────────────────────────────────
+  # Release: collect artifacts and create the GitHub Release
+  # ───────────────────────────────────────────────────────────────────────────
   release:
-    name: Create Release
+    name: Create GitHub Release
     needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     permissions:
@@ -104,12 +222,20 @@ jobs:
           name: shadow-cli-windows-x64
           path: artifacts/windows
 
+      - name: Verify artifacts exist
+        run: |
+          ls -la artifacts/macos/
+          ls -la artifacts/windows/
+          test -f artifacts/macos/shadow-cli-macos-universal.zip
+          test -f artifacts/windows/shadow-cli-windows-x64.zip
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag }}
           name: shadow-cli ${{ github.event.inputs.tag }}
           generate_release_notes: true
+          prerelease: ${{ github.event.inputs.prerelease }}
           files: |
             artifacts/macos/shadow-cli-macos-universal.zip
             artifacts/windows/shadow-cli-windows-x64.zip

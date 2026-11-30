@@ -4,9 +4,11 @@
   "signing": {
     "macos": {
       "required": true,
-      "developer_id": "<TBD>",
+      "method": "Developer ID Application (codesign + notarytool + stapler)",
       "notarization": true,
-      "stapling": true
+      "stapling": true,
+      "hardened_runtime": true,
+      "timestamp": true
     },
     "windows": {
       "required": false,
@@ -22,8 +24,19 @@
     "MACOS_SIGNING_IDENTITY",
     "GITHUB_TOKEN"
   ],
+  "secrets_description": {
+    "APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE": "Base64-encoded .p12 file exported from Keychain Access (Developer ID Application certificate). Generate with: base64 -i cert.p12 | pbcopy",
+    "APPLE_DEVELOPER_ID_APPLICATION_PASSWORD": "Password used when exporting the .p12 certificate file",
+    "APPLE_ID": "Apple ID email address for the developer account (e.g. developer@example.com)",
+    "APPLE_TEAM_ID": "Apple Developer Team ID (found in https://developer.apple.com/account — 10-character alphanumeric)",
+    "APPLE_NOTARIZATION_APP_PASSWORD": "App-specific password for notarytool. Create at https://appleid.apple.com → Sign-In and Security → App-Specific Passwords",
+    "MACOS_SIGNING_IDENTITY": "The certificate identity string as shown by 'security find-identity -v -p codesigning' (e.g. 'Developer ID Application: Your Name (TEAMID)')",
+    "GITHUB_TOKEN": "Automatically provided by GitHub Actions — no manual setup needed"
+  },
   "release_assets": [
     "shadow-cli-macos-universal.zip",
     "shadow-cli-windows-x64.zip"
-  ]
+  ],
+  "workflow_file": ".github/workflows/build.yml",
+  "trigger": "workflow_dispatch with tag input (e.g. 0.1.0)"
 }
