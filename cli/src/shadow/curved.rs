@@ -82,7 +82,7 @@ pub fn generate(input: &RgbaImage, params: &ShadowParams) -> Result<RgbaImage, S
         }
         "top" => {
             let bottom = min_y;
-            let top = 0.max(min_y.saturating_sub(curve_depth as u32 * 3));
+            let top = min_y.saturating_sub(curve_depth as u32 * 3);
             let left = min_x;
             let right = max_x;
             for y in (top..bottom).rev() {
@@ -102,7 +102,7 @@ pub fn generate(input: &RgbaImage, params: &ShadowParams) -> Result<RgbaImage, S
         }
         "left" => {
             let right_edge = min_x;
-            let left_edge = 0.max(min_x.saturating_sub(curve_depth as u32 * 3));
+            let left_edge = min_x.saturating_sub(curve_depth as u32 * 3);
             let top = min_y;
             let bottom = max_y;
             for x in (left_edge..right_edge).rev() {

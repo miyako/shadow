@@ -1,4 +1,4 @@
-#![allow(dead_code)] // utility functions are tested but not all used in main
+#![allow(dead_code, clippy::too_many_arguments)]
 
 mod alpha;
 mod blur;
@@ -421,7 +421,7 @@ fn run_selftest() -> Result<(), String> {
     // Test 2: Capabilities response
     let c = protocol::capabilities_response();
     assert!(c.capabilities.types.len() == 6);
-    assert!(c.capabilities.params.len() > 0);
+    assert!(!c.capabilities.params.is_empty());
     println!("  [PASS] capabilities response");
 
     // Test 3: Color parsing
