@@ -199,11 +199,81 @@ jobs:
           path: shadow-cli-windows-x64.zip
 
   # ───────────────────────────────────────────────────────────────────────────
+  # Component: assemble binaries into the 4D component and package as shadow.zip
+  # ───────────────────────────────────────────────────────────────────────────
+  package-component:
+    name: Package 4D Component (shadow.zip)
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: shadow-cli-macos-universal
+          path: artifacts/macos
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: shadow-cli-windows-x64
+          path: artifacts/windows
+
+      - name: Unzip macOS binary
+        run: |
+          mkdir -p cli/target/universal
+          cd artifacts/macos
+          unzip shadow-cli-macos-universal.zip -d ../../cli/target/universal/
+          chmod +x ../../cli/target/universal/shadow-cli
+          ls -la ../../cli/target/universal/
+
+      - name: Unzip Windows binary
+        run: |
+          mkdir -p cli/target/release
+          cd artifacts/windows
+          unzip shadow-cli-windows-x64.zip -d ../../cli/target/release/
+          ls -la ../../cli/target/release/
+
+      - name: Assemble binaries into component
+        run: python3 scripts/ci_config.py assemble
+
+      - name: Verify assembled resources
+        run: python3 scripts/ci_config.py verify
+
+      - name: Package shadow.zip
+        run: python3 scripts/package_component.py --output dist/shadow.zip
+
+      - name: Verify shadow.zip contents
+        run: |
+          python3 -c "
+          import zipfile, json
+          with zipfile.ZipFile('dist/shadow.zip') as zf:
+            names = zf.namelist()
+            print('Archive contents:')
+            for n in sorted(names):
+              print(f'  {n} ({zf.getinfo(n).file_size} bytes)')
+            assert 'manifest.json' in names, 'Missing manifest.json'
+            assert 'shadow/Project/shadow.4DProject' in names, 'Missing shadow.4DProject'
+            assert 'shadow/Project/Sources/Classes/Generator.4dm' in names, 'Missing Generator.4dm'
+            assert any('shadow-cli' in n for n in names), 'Missing CLI binary'
+            manifest = json.loads(zf.read('manifest.json'))
+            print(f\"Component: {manifest['name']} v{manifest['version']}\")
+            print('All checks passed')
+          "
+
+      - name: Upload component artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-component
+          path: dist/shadow.zip
+
+  # ───────────────────────────────────────────────────────────────────────────
   # Release: collect artifacts and create the GitHub Release
   # ───────────────────────────────────────────────────────────────────────────
   release:
     name: Create GitHub Release
-    needs: [build-macos, build-windows]
+    needs: [build-macos, build-windows, package-component]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -222,12 +292,20 @@ jobs:
           name: shadow-cli-windows-x64
           path: artifacts/windows
 
+      - name: Download component artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: shadow-component
+          path: artifacts/component
+
       - name: Verify artifacts exist
         run: |
           ls -la artifacts/macos/
           ls -la artifacts/windows/
+          ls -la artifacts/component/
           test -f artifacts/macos/shadow-cli-macos-universal.zip
           test -f artifacts/windows/shadow-cli-windows-x64.zip
+          test -f artifacts/component/shadow.zip
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -239,3 +317,4 @@ jobs:
           files: |
             artifacts/macos/shadow-cli-macos-universal.zip
             artifacts/windows/shadow-cli-windows-x64.zip
+            artifacts/component/shadow.zip
