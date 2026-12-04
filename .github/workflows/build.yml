@@ -253,12 +253,11 @@ jobs:
             print('Archive contents:')
             for n in sorted(names):
               print(f'  {n} ({zf.getinfo(n).file_size} bytes)')
-            assert 'manifest.json' in names, 'Missing manifest.json'
-            assert 'shadow/Project/shadow.4DProject' in names, 'Missing shadow.4DProject'
-            assert 'shadow/Project/Sources/Classes/Generator.4dm' in names, 'Missing Generator.4dm'
+            assert all(n.startswith('shadow.4dbase/') for n in names), 'Everything must be inside shadow.4dbase/'
+            assert 'manifest.json' not in names and 'shadow.4dbase/manifest.json' not in names, 'manifest.json must not be present'
+            assert 'shadow.4dbase/Project/shadow.4DProject' in names, 'Missing shadow.4DProject'
+            assert 'shadow.4dbase/Project/Sources/Classes/Generator.4dm' in names, 'Missing Generator.4dm'
             assert any('shadow-cli' in n for n in names), 'Missing CLI binary'
-            manifest = json.loads(zf.read('manifest.json'))
-            print(f\"Component: {manifest['name']} v{manifest['version']}\")
             print('All checks passed')
           "
 
