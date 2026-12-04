@@ -42,6 +42,58 @@ jobs:
         run: |
           sed -i "s/pub const CLI_VERSION: &str = \".*\"/pub const CLI_VERSION: \&str = \"$VERSION\"/" cli/src/protocol.rs
 
+      - name: Update version in 4D component, release policy and asset lock
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          v = os.environ["VERSION"]
+
+          def rewrite(path, fn):
+              with open(path) as f:
+                  data = json.load(f)
+              fn(data)
+              with open(path, "w") as f:
+                  json.dump(data, f, indent=2, ensure_ascii=False)
+                  f.write("\n")
+
+          rewrite("component/shadow/Project/shadow.4DProject", lambda d: d.update(version=v))
+          rewrite("release-policy.json", lambda d: d.update(version=v))
+
+          def lock(d):
+              d["version"] = v
+              d["cli_version"] = v
+              d["source"]["tag"] = v
+              # Hashes and commit belong to a specific release; reset them for the new tag.
+              d["source"]["commit"] = "<TBD>"
+              for t in d["targets"].values():
+                  t["url"] = re.sub(r"/download/[^/]+/", f"/download/{v}/", t["url"])
+                  t["zip_sha256"] = "<TBD>"
+                  t["exe_sha256"] = "<TBD>"
+          rewrite("cli/asset-lock.json", lock)
+          PY
+
+      - name: Verify versions are in sync
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          v = os.environ["VERSION"]
+          cargo = re.search(r'^version\s*=\s*"([^"]+)"', open("cli/Cargo.toml").read(), re.M).group(1)
+          rs = re.search(r'CLI_VERSION: &str = "([^"]+)"', open("cli/src/protocol.rs").read()).group(1)
+          found = {
+              "cli/Cargo.toml": cargo,
+              "cli/src/protocol.rs": rs,
+              "template.json": json.load(open("template.json"))["version"],
+              "package.json": json.load(open("package.json"))["version"],
+              "shadow.4DProject": json.load(open("component/shadow/Project/shadow.4DProject"))["version"],
+              "release-policy.json": json.load(open("release-policy.json"))["version"],
+              "asset-lock.json": json.load(open("cli/asset-lock.json"))["version"],
+          }
+          bad = {k: x for k, x in found.items() if x != v}
+          if bad:
+              raise SystemExit(f"::error::version mismatch (expected {v}): {bad}")
+          print("All version files at", v)
+          PY
+
       - name: Commit version bump
         run: |
           git config user.name "github-actions[bot]"
