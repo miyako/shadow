@@ -1,34 +1,20 @@
 #!/usr/bin/env python3
 """package_component.py — Package the shadow component as shadow.zip for the 4D dependency manager.
 
-The 4D dependency manager expects a zip file named after the component (shadow.zip)
-containing the component directory structure at the root level:
+The 4D dependency manager expects a zip whose single top-level entry is the
+component package folder, named <name>.4dbase (no manifest.json, no other
+top-level files):
 
     shadow.zip
-      ├── shadow/
-      │   ├── Project/
-      │   │   ├── shadow.4DProject
-      │   │   └── Sources/
-      │   │       ├── Classes/
-      │   │       │   ├── Generator.4dm
-      │   │       │   ├── _CLI.4dm
-      │   │       │   └── _Process.4dm
-      │   │       ├── Methods/
-      │   │       │   └── _CaptureError.4dm
-      │   │       └── dependencies.json
-      │   ├── Resources/
-      │   │   ├── bin/
-      │   │   │   ├── shadow-cli          (macOS universal)
-      │   │   │   ├── shadow-cli.exe      (Windows x64, if available)
-      │   │   │   └── *.manifest.json
-      │   │   ├── en.lproj/
-      │   │   │   └── syntaxEN.json
-      │   │   └── licenses/
-      │   │       └── LICENSE.txt
-      │   └── Documentation/
-      │       └── Classes/
-      │           └── Generator.md
-      └── manifest.json                    (dependency manager manifest)
+      └── shadow.4dbase/
+          ├── Project/
+          │   ├── shadow.4DProject
+          │   └── Sources/ ...
+          ├── Resources/
+          │   ├── bin/ (shadow-cli, shadow-cli.exe, *.manifest.json)
+          │   ├── en.lproj/syntaxEN.json
+          │   └── licenses/LICENSE.txt
+          └── Documentation/Classes/Generator.md
 
 Usage:
     python3 scripts/package_component.py [--output PATH] [--no-binary]
@@ -48,6 +34,7 @@ import zipfile
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMPONENT_DIR = os.path.join(REPO_ROOT, "component", "shadow")
+PACKAGE_DIR_NAME = "shadow.4dbase"
 DIST_DIR = os.path.join(REPO_ROOT, "dist")
 
 
@@ -158,25 +145,19 @@ def package(output_path, include_binary=True):
 
     file_count = 0
     with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        # Add all component files under shadow/
+        # Add all component files under shadow.4dbase/
         for root, dirs, files in os.walk(COMPONENT_DIR):
             for fname in sorted(files):
                 fpath = os.path.join(root, fname)
                 # Skip .DS_Store and other junk
                 if fname.startswith("."):
                     continue
-                # Compute archive path relative to component/ (so it starts with shadow/)
-                arcname = os.path.relpath(fpath, os.path.dirname(COMPONENT_DIR))
+                # Archive path: shadow.4dbase/<path relative to component dir>
+                arcname = PACKAGE_DIR_NAME + "/" + os.path.relpath(fpath, COMPONENT_DIR).replace(os.sep, "/")
                 zf.write(fpath, arcname)
                 file_count += 1
                 size = os.path.getsize(fpath)
                 print(f"  + {arcname} ({size} bytes)")
-
-        # Add manifest.json at root level
-        manifest_data = json.dumps(manifest, indent=2) + "\n"
-        zf.writestr("manifest.json", manifest_data)
-        file_count += 1
-        print(f"  + manifest.json (generated)")
 
     # Compute zip SHA256
     zip_sha = compute_sha256(output_path)
