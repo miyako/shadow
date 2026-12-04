@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "cli_version": "0.3.0",
+  "cli_version": "0.3.1",
   "protocol_version": 1,
   "vectors": [
     {
       "id": "version",
       "args": ["--version"],
       "exit_code": 0,
-      "stdout_json": {"protocol": 1, "version": "0.3.0"},
+      "stdout_json": {"protocol": 1, "version": "0.3.1"},
       "stderr": ""
     },
     {

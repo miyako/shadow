@@ -11,9 +11,9 @@
     },
     {
       "id": "version",
-      "description": "version() returns protocol 1 and version 0.3.0",
+      "description": "version() returns protocol 1 and version 0.3.1",
       "method": "version",
-      "assert": "result.ok=True AND result.value.protocol=1 AND result.value.version=\"0.3.0\""
+      "assert": "result.ok=True AND result.value.protocol=1 AND result.value.version=\"0.3.1\""
     },
     {
       "id": "capabilities",
