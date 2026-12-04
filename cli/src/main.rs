@@ -16,7 +16,7 @@ use std::process::ExitCode;
 /// Shadow CLI — Image shadow generator
 #[derive(Parser)]
 #[command(name = "shadow-cli")]
-#[command(version = "0.2.0")]
+#[command(version = protocol::CLI_VERSION)]
 #[command(about = "Generate shadow effects for images", long_about = None)]
 struct Cli {
     #[command(subcommand)]
@@ -415,7 +415,7 @@ fn run_selftest() -> Result<(), String> {
     // Test 1: Version response
     let v = protocol::version_response();
     assert_eq!(v.protocol, 1);
-    assert_eq!(v.version, "0.2.0");
+    assert_eq!(v.version, env!("CARGO_PKG_VERSION"));
     println!("  [PASS] version response");
 
     // Test 2: Capabilities response

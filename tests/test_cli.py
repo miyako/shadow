@@ -7,6 +7,7 @@ shadow-cli binary, and verifies exit codes, stdout JSON, and stderr.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,26 @@ import tempfile
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 CONTRACT_FILE = os.path.join(SCRIPT_DIR, "cli-contract.json")
+
+def cargo_version():
+    """Single source of truth for the CLI version: cli/Cargo.toml."""
+    with open(os.path.join(REPO_ROOT, "cli", "Cargo.toml")) as f:
+        m = re.search(r'^version\s*=\s*"([^"]+)"', f.read(), re.M)
+    if not m:
+        sys.exit("cannot read version from cli/Cargo.toml")
+    return m.group(1)
+
+
+def expand(node, version):
+    """Replace the $CLI_VERSION placeholder anywhere in a JSON structure."""
+    if isinstance(node, str):
+        return node.replace("$CLI_VERSION", version)
+    if isinstance(node, list):
+        return [expand(x, version) for x in node]
+    if isinstance(node, dict):
+        return {k: expand(v, version) for k, v in node.items()}
+    return node
+
 
 # Find the CLI binary
 CLI_PATHS = [
@@ -165,7 +186,7 @@ def main():
     print()
 
     with open(CONTRACT_FILE) as f:
-        contract = json.load(f)
+        contract = expand(json.load(f), cargo_version())
 
     vectors = contract["vectors"]
     passed = 0

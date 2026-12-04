@@ -37,7 +37,7 @@ Returns the CLI version and protocol version.
 ```4d
 var $result : Object
 $result := $shadow.version()
-// $result = {ok: True, value: {protocol: 1, version: "0.2.0"}}
+// $result = {ok: True, value: {protocol: 1, version: "x.y.z"}}
 ```
 
 ### `capabilities() → Object`
