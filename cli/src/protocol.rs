@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
 pub const PROTOCOL_VERSION: u32 = 1;
-pub const CLI_VERSION: &str = "0.2.0";
+pub const CLI_VERSION: &str = "0.3.0";
 
 /// Success response for `--version`
 #[derive(Debug, Serialize)]
