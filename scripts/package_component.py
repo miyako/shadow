@@ -11,7 +11,7 @@ top-level files):
           │   ├── shadow.4DProject
           │   └── Sources/ ...
           ├── Resources/
-          │   ├── bin/ (shadow-cli, shadow-cli.exe, *.manifest.json)
+          │   ├── bin/macOS/shadow-cli, bin/Windows/shadow-cli.exe, *.manifest.json
           │   ├── en.lproj/syntaxEN.json
           │   └── licenses/LICENSE.txt
           └── Documentation/Classes/Generator.md
@@ -50,6 +50,9 @@ def validate_component():
     """Verify all required component files exist."""
     required = [
         "Project/shadow.4DProject",
+        "Project/Sources/settings.4DSettings",
+        "Project/Sources/catalog.4DCatalog",
+        "Project/Sources/folders.json",
         "Project/Sources/Classes/Generator.4dm",
         "Project/Sources/Classes/_CLI.4dm",
         "Project/Sources/Classes/_Process.4dm",
@@ -80,14 +83,14 @@ def check_binaries():
     bin_dir = os.path.join(COMPONENT_DIR, "Resources", "bin")
     binaries = {}
 
-    macos_bin = os.path.join(bin_dir, "shadow-cli")
+    macos_bin = os.path.join(bin_dir, "macOS", "shadow-cli")
     if os.path.isfile(macos_bin):
         binaries["macos"] = macos_bin
         print(f"  [OK] macOS binary present ({os.path.getsize(macos_bin)} bytes)")
     else:
         print("  [WARN] macOS binary not found — run ci_config.py assemble first")
 
-    windows_bin = os.path.join(bin_dir, "shadow-cli.exe")
+    windows_bin = os.path.join(bin_dir, "Windows", "shadow-cli.exe")
     if os.path.isfile(windows_bin):
         binaries["windows"] = windows_bin
         print(f"  [OK] Windows binary present ({os.path.getsize(windows_bin)} bytes)")
@@ -99,15 +102,16 @@ def check_binaries():
 
 def build_manifest():
     """Build the dependency manager manifest.json."""
-    # Read component metadata
-    project_path = os.path.join(COMPONENT_DIR, "Project", "shadow.4DProject")
-    with open(project_path) as f:
-        project = json.load(f)
+    # Read component metadata from template.json (the .4DProject is only an
+    # anchor file and carries no version/namespace fields).
+    template_path = os.path.join(REPO_ROOT, "template.json")
+    with open(template_path) as f:
+        template = json.load(f)
 
     manifest = {
-        "name": project.get("component", "shadow"),
-        "version": project.get("version", "0.0.0"),
-        "namespace": project.get("namespace", "Shadow"),
+        "name": template.get("name", "shadow"),
+        "version": template.get("version", "0.0.0"),
+        "namespace": template.get("namespace", "Shadow"),
         "description": "Image shadow generator — Rust CLI wrapped as a 4D component",
         "license": "MIT",
         "repository": "https://github.com/miyako/shadow.git",

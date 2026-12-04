@@ -139,17 +139,18 @@ def assemble_resources(universal_path=None, windows_path=None):
     """Copy binaries to component Resources/bin/."""
     print(f"\n=== Assembling resources ===")
     
-    os.makedirs(RESOURCES_BIN, exist_ok=True)
+    os.makedirs(os.path.join(RESOURCES_BIN, "macOS"), exist_ok=True)
+    os.makedirs(os.path.join(RESOURCES_BIN, "Windows"), exist_ok=True)
     
     if universal_path and os.path.isfile(universal_path):
-        dest = os.path.join(RESOURCES_BIN, "shadow-cli")
+        dest = os.path.join(RESOURCES_BIN, "macOS", "shadow-cli")
         shutil.copy2(universal_path, dest)
         os.chmod(dest, 0o755)
         print(f"  Copied macOS universal: {dest}")
         write_manifest(dest, "macos-universal")
     
     if windows_path and os.path.isfile(windows_path):
-        dest = os.path.join(RESOURCES_BIN, "shadow-cli.exe")
+        dest = os.path.join(RESOURCES_BIN, "Windows", "shadow-cli.exe")
         shutil.copy2(windows_path, dest)
         print(f"  Copied Windows x64: {dest}")
         write_manifest(dest, "windows-x64")

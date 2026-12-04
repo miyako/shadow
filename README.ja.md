@@ -128,8 +128,53 @@ cargo build --release
 
 ### 4D コンポーネントとして使う
 
-`component/shadow/` ディレクトリには CLI をラップした 4D コンポーネントがあります。
-API については [Documentation/Classes/Generator.md](component/shadow/Documentation/Classes/Generator.md) を参照してください。
+`component/shadow/` は `shadow-cli` をラップした実際の 4D コンポーネントです。
+ホスト側は `cs.Shadow.Generator` を呼び出し、コンポーネントがバンドルされた
+実行ファイルを `4D.SystemWorker` 経由の別プロセスとして起動します。
+4D Dependency manager またはホストの `Components/` フォルダへのコピーで
+インストールできます。CLI はコンポーネント内の `Resources/bin/` に同梱されます。
+
+公開クラスは **`Generator`** で、メソッドは `generate`、`shadowOnly`、
+`generatePicture`、`shadowOnlyPicture`、`version`、`capabilities` の 6 つです。
+API の詳細は
+[Documentation/Classes/Generator.md](component/shadow/Documentation/Classes/Generator.md)
+（ヘルパー: [_CLI](component/shadow/Documentation/Classes/_CLI.md)、
+[_Process](component/shadow/Documentation/Classes/_Process.md)）を参照してください。
+
+```4d
+var $tool : cs.Shadow.Generator
+var $target : Text
+var $result : Object
+$target:="macOS-universal"
+If (Is Windows)
+  $target:="Windows-x64"
+End if
+$tool:=cs.Shadow.Generator.new($target)
+
+// ファイル入力・ファイル出力 — ソフトなドロップシャドウ
+$result:=$tool.generate( \
+  Folder(fk resources folder).file("icon.png"); \
+  Folder(fk temporary folder).file("icon_shadowed.png"); \
+  New object("type"; "drop"; "blur"; 12; "opacity"; 0.4; "offset-x"; 8; "offset-y"; 8))
+If ($result.ok)
+  ALERT("Shadow written: "+String($result.value.width)+"x"+String($result.value.height))
+Else
+  ALERT($result.error.code+": "+$result.error.message)
+End if
+
+// ピクチャ入力・ピクチャ出力 — ファイル管理は不要
+$result:=$tool.generatePicture($myPicture; New object("type"; "inner"; "blur"; 10))
+If ($result.ok)
+  // $result.value.picture は表示可能な 4D.Picture
+End if
+```
+
+入力は `4D.File`、Text パス、`4D.Picture`、`Blob` を受け付け、出力は
+`4D.File` または Text パスです。ピクチャ系メソッドは内部で一時 PNG ファイルを
+使用し、必ず削除します。呼び出しは同期でタイムアウトは 30 秒です。
+成功時は `{ok:true, value:{...}}`、失敗時は `{ok:false, error:{code,message}}`
+を返します（`code` は CLI の `E_ARGS`、`E_IO`、`E_RUNTIME`、または
+`invalid_argument`、`missing_executable`、`invalid_protocol` など）。
 
 ## 使い方
 

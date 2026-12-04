@@ -27,20 +27,62 @@ jobs:
             exit 2
           fi
 
-      - name: Update version in Cargo.toml
+      - name: Update version across all surfaces
         run: |
-          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" cli/Cargo.toml
+          python3 - <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
 
-      - name: Update version in template.json and package.json
-        run: |
-          for f in template.json package.json; do
-            sed -i -E "s/^(  \"version\": )\"[^\"]*\"/\1\"$VERSION\"/" "$f"
-            grep -q "^  \"version\": \"$VERSION\"" "$f" || { echo "::error::Failed to update $f"; exit 1; }
-          done
+          root = Path('.')
+          new = os.environ['VERSION']
+          old = json.loads((root / 'template.json').read_text())['version']
+          if old == new:
+              sys.exit(f'Already at version {new}; nothing to do.')
 
-      - name: Update version in protocol.rs
-        run: |
-          sed -i "s/pub const CLI_VERSION: &str = \".*\"/pub const CLI_VERSION: \&str = \"$VERSION\"/" cli/src/protocol.rs
+          def rewrite(path, transform):
+              p = root / path
+              text = p.read_text(encoding='utf-8')
+              updated = transform(text)
+              if updated == text:
+                  sys.exit(f'ERROR: no version surface updated in {path}')
+              p.write_text(updated, encoding='utf-8')
+              print(f'  updated {path}')
+
+          # Cargo.toml: only the [package] version line.
+          rewrite('cli/Cargo.toml', lambda t: re.sub(
+              r'(?m)^version = "[^"]*"', f'version = "{new}"', t, count=1))
+
+          # Cargo.lock: only inside the shadow-cli [[package]] block.
+          def lock(t):
+              m = re.search(r'(\[\[package\]\]\nname = "shadow-cli"\nversion = ")[^"]*(")', t)
+              if not m:
+                  sys.exit('ERROR: shadow-cli package block not found in cli/Cargo.lock')
+              return t[:m.start()] + m.group(1) + new + m.group(2) + t[m.end():]
+          rewrite('cli/Cargo.lock', lock)
+
+          # Every other surface carries the version as a literal string.
+          literal_files = [
+              'template.json',
+              'package.json',
+              'cli/src/protocol.rs',
+              'cli/src/main.rs',
+              'tests/cli-contract.json',
+              'tests/host/contract.json',
+              'tests/host/Project/Sources/Methods/Smoke.4dm',
+              'component/shadow/Documentation/Classes/Generator.md',
+          ]
+          for f in literal_files:
+              rewrite(f, lambda t: t.replace(old, new))
+
+          # No stale version may remain in the known text surfaces.
+          stale = []
+          for f in literal_files + ['cli/Cargo.toml']:
+              if old in (root / f).read_text(encoding='utf-8'):
+                  stale.append(f)
+          if stale:
+              sys.exit('ERROR: stale version ' + old + ' remains in: ' + ', '.join(stale))
+          print(f'Version {old} -> {new} applied to all surfaces')
+          PY
 
       - name: Commit version bump
         run: |

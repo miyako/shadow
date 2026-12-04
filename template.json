@@ -6,7 +6,7 @@
   "cli": "shadow-cli",
   "language": "rust",
   "feature": "Image shadow generator",
-  "repository": "miyako/shadow",
+  "repository": "shadow",
   "license": "MIT",
   "targets": {
     "macos-universal": {

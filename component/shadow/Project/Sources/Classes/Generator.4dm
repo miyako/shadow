@@ -1,427 +1,391 @@
-// Generator.4dm — Public class: Shadow.Generator
-// Provides API for generating image shadows via the shadow-cli binary
+// Shadow.Generator — public feature class wrapping the bundled shadow-cli executable.
+// Host code uses cs.Shadow.Generator; internal code uses cs.Generator.
 //
-// Usage (file mode):
-//   $shadow := cs.Shadow.Generator.new()
-//   $result := $shadow.generate($inputFile; $outputFile; New object("type"; "drop"; "blur"; 10.0))
+//   var $tool : cs.Shadow.Generator
+//   $tool:=cs.Shadow.Generator.new("macOS-universal")
+//   $result:=$tool.generate($inputFile; $outputFile; New object("type"; "drop"; "blur"; 10))
 //
-// Usage (picture mode — no temp files to manage):
-//   $result := $shadow.generatePicture($inputPicture; New object("type"; "drop"))
-//   // $result.value.picture is a 4D.Picture
+// All methods are synchronous (30s process timeout) and return
+// {ok:True; stdout; stderr; exitCode; value} on success or
+// {ok:False; error:{code; message}} on failure. CLI errors are decoded from the
+// versioned JSON envelope (protocol 1) on stdout/stderr; see Documentation/Classes/Generator.md.
 
-Class extends Object
-
-// Class storage
 property _cli : cs._CLI
-property _process : cs._Process
 
-// Constructor
-Class constructor
-	
-	// Initialize internal classes
-	This._cli := cs._CLI.new()
-	This._process := cs._Process.new()
+Class constructor($target : Text)
+	This._cli:=cs._CLI.new("shadow-cli"; $target)
 
-// Method: version() → Object
-// Returns: {ok: True, value: {protocol, version}}
-Function version : Object
-	
-	var $result : Object
-	var $cliPath : Text
-	var $procResult : Object
-	var $json : Object
-	
-	// Check CLI availability
-	$cliPath := This._cli.getBinaryPath()
-	If ($cliPath="")
-		return New object("ok"; False; "error"; New object("code"; "E_IO"; "message"; "shadow-cli binary not found"))
-	End if 
-	
-	// Execute --version
-	$procResult := This._process.executeSimple($cliPath; New collection("--version"))
-	
-	If ($procResult.exitCode#0)
-		return New object("ok"; False; "error"; New object("code"; "E_RUNTIME"; "message"; $procResult.responseError))
-	End if 
-	
-	// Parse JSON response
-	$json := JSON Parse($procResult.response)
-	
-	return New object("ok"; True; "value"; $json)
+Function version()->$result : Object
+	$result:=This._decode(This._cli.execute(New collection("--version")); "version")
 
-// Method: capabilities() → Object
-// Returns: {ok: True, value: {protocol, capabilities}}
-Function capabilities : Object
-	
-	var $result : Object
-	var $cliPath : Text
-	var $procResult : Object
-	var $json : Object
-	
-	$cliPath := This._cli.getBinaryPath()
-	If ($cliPath="")
-		return New object("ok"; False; "error"; New object("code"; "E_IO"; "message"; "shadow-cli binary not found"))
-	End if 
-	
-	$procResult := This._process.executeSimple($cliPath; New collection("capabilities"))
-	
-	If ($procResult.exitCode#0)
-		return New object("ok"; False; "error"; New object("code"; "E_RUNTIME"; "message"; $procResult.responseError))
-	End if 
-	
-	$json := JSON Parse($procResult.response)
-	
-	return New object("ok"; True; "value"; $json)
+Function capabilities()->$result : Object
+	$result:=This._decode(This._cli.execute(New collection("capabilities")); "capabilities")
 
-// Method: generate($input; $output; $options) → Object
-// $input: 4D.File object (file path mode) or Blob (stdin mode) or 4D.Picture (picture mode)
-// $output: 4D.File object
-// $options: Object with shadow parameters
-// Returns: {ok: True, value: {width, height, output}} or {ok: False, error: {code, message}}
-Function generate($input : Variant; $output : Variant; $options : Object) : Object
-	
-	return This._runCommand("generate"; $input; $output; $options; False)
+// generate <input> <output> — composite the shadow with the original image.
+// $input: 4D.File, Text platform path, 4D.Picture or Blob.
+// $output: 4D.File or Text platform path.
+// $options: Object with shadow parameters (see class documentation).
+Function generate($input : Variant; $output : Variant; $options : Variant)->$result : Object
+	$result:=This._run("generate"; $input; $output; $options)
 
-// Method: shadowOnly($input; $output; $options) → Object
-// Same as generate but outputs only the shadow layer
-Function shadowOnly($input : Variant; $output : Variant; $options : Object) : Object
-	
-	return This._runCommand("generate"; $input; $output; $options; True)
+// shadow-only <input> <output> — output only the shadow layer.
+Function shadowOnly($input : Variant; $output : Variant; $options : Variant)->$result : Object
+	$result:=This._run("shadow-only"; $input; $output; $options)
 
-// Method: generatePicture($input; $options) → Object
-// Picture-in / picture-out mode — no temp files required.
-// $input: 4D.Picture, Blob, or 4D.File
-// $options: Object with shadow parameters
-// Returns: {ok: True, value: {picture: 4D.Picture, width, height}} or {ok: False, error: {code, message}}
-Function generatePicture($input : Variant; $options : Object) : Object
-	
-	return This._runPictureCommand("generate"; $input; $options; False)
+// Picture-in / picture-out: input is normalized to a temporary file, the CLI
+// writes PNG to a second temporary file, and the result is returned as a
+// 4D.Picture. Both temporary files are always deleted.
+Function generatePicture($input : Variant; $options : Variant)->$result : Object
+	$result:=This._pictureRun("generate"; $input; $options)
 
-// Method: shadowOnlyPicture($input; $options) → Object
-// Picture-in / picture-out mode — shadow only.
-// $input: 4D.Picture, Blob, or 4D.File
-// $options: Object with shadow parameters
-// Returns: {ok: True, value: {picture: 4D.Picture, width, height}} or {ok: False, error: {code, message}}
-Function shadowOnlyPicture($input : Variant; $options : Object) : Object
-	
-	return This._runPictureCommand("generate"; $input; $options; True)
+Function shadowOnlyPicture($input : Variant; $options : Variant)->$result : Object
+	$result:=This._pictureRun("shadow-only"; $input; $options)
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Internal methods
-// ─────────────────────────────────────────────────────────────────────────────
+Function _run($command : Text; $input : Variant; $output : Variant; $options : Variant)->$result : Object
+	var $inFile; $outFile : Object
+	$inFile:=This._inputFile($input)
+	If (Not($inFile.ok))
+		return $inFile
+	End if
+	$outFile:=This._outputFile($output)
+	If (Not($outFile.ok))
+		If ($inFile.temporary)
+			$inFile.file.delete()
+		End if
+		return $outFile
+	End if
+	$result:=This._execute($command; $inFile.file; $outFile.file; $options; False)
+	If ($inFile.temporary)
+		$inFile.file.delete()
+	End if
 
-// Method: _runPictureCommand(command; input; options; shadowOnly) → Object
-// Picture mode: converts input to blob, pipes via stdin, reads result from stdout blob,
-// and wraps it in a 4D.Picture.
-Function _runPictureCommand($command : Text; $input : Variant; $options : Object; $shadowOnly : Boolean) : Object
-	
-	var $cliPath : Text
-	var $args : Collection
-	var $procResult : Object
-	var $json : Object
-	var $stdinBlob : Blob
-	var $outputBlob : Blob
-	var $resultPic : Picture
-	var $tempFile : 4D.File
-	var $width : Integer
-	var $height : Integer
-	
-	// Validate options
-	If ($options=Null)
-		$options := New object
-	End if 
-	
-	// Check CLI availability
-	$cliPath := This._cli.getBinaryPath()
-	If ($cliPath="")
-		return New object("ok"; False; "error"; New object("code"; "E_IO"; "message"; "shadow-cli binary not found"))
-	End if 
-	
-	// Convert input to blob
-	$stdinBlob := This._inputToBlob($input)
-	If ($stdinBlob=Null)
-		return New object("ok"; False; "error"; New object("code"; "E_ARGS"; "message"; "input must be a 4D.Picture, Blob, or 4D.File"))
-	End if 
-	
-	// Build arguments — input from stdin, output to stdout
-	$args := This._buildArgs($command; "-"; "-"; $options; $shadowOnly)
-	
-	// Force PNG format for stdout picture round-trip
-	$args.push("--format")
-	$args.push("png")
-	
-	// Execute with stdin blob and capture stdout as blob
-	$procResult := This._process.executeBlobOutput($cliPath; $args; $stdinBlob)
-	
-	// Parse result
-	If ($procResult.exitCode=0)
-		// The JSON protocol line goes to stderr when output is stdout
-		// stdout contains the raw PNG bytes
-		If ($procResult.outputBlob=Null)
-			// Fallback: try response as text (in case stdout was captured as text)
-			return New object("ok"; False; "error"; New object("code"; "E_RUNTIME"; "message"; "no output received from CLI"))
-		End if 
-		
-		// Wrap the blob in a 4D.Picture
-		$resultPic := BLOB to picture($procResult.outputBlob; ".png")
-		
-		// Parse dimensions from the stderr JSON line
-		$width := 0
-		$height := 0
-		Try 
-			$json := JSON Parse($procResult.responseError)
-			If ($json.width#Undefined)
-				$width := $json.width
-			End if 
-			If ($json.height#Undefined)
-				$height := $json.height
-			End if 
-		Catch 
-			// Dimensions not available — not critical
-		End try 
-		
-		return New object("ok"; True; "value"; New object("picture"; $resultPic; "width"; $width; "height"; $height))
-	Else 
-		// Error — parse stderr JSON
-		Try 
-			$json := JSON Parse($procResult.responseError)
-		Catch 
-			$json := New object("protocol"; 1; "error"; New object("code"; "E_RUNTIME"; "message"; $procResult.responseError))
-		End try 
-		return New object("ok"; False; "error"; $json.error)
-	End if 
+Function _execute($command : Text; $inputFile : 4D.File; $outputFile : 4D.File; $options : Variant; $pngOnly : Boolean)->$result : Object
+	var $built : Object
+	$built:=This._arguments($command; $inputFile; $outputFile; $options; $pngOnly)
+	If (Not($built.ok))
+		return $built
+	End if
+	$result:=This._decode(This._cli.execute($built.arguments); $command)
 
-// Method: _inputToBlob(input) → Blob
-// Convert any supported input type to a blob for stdin piping.
-// Accepts: 4D.Picture, Blob, 4D.File
-Function _inputToBlob($input : Variant) : Blob
-	
-	var $blob : Blob
-	var $tempFile : 4D.File
-	
-	Case of 
-		: (Value type($input)=Is picture)
-			// 4D.Picture → encode as PNG blob
-			$tempFile := File(Get 4D folder(Temporary folder); "shadow_input.png")
-			$tempFile.picture := $input
-			$blob := $tempFile.getContent()
-			// Clean up temp file
-			$tempFile.delete()
-			return $blob
-			
-		: (Value type($input)=Is blob)
-			// Already a blob
-			return $input
-			
+Function _pictureRun($command : Text; $input : Variant; $options : Variant)->$result : Object
+	var $inFile : Object
+	var $outFile : 4D.File
+	var $pic : Picture
+	var $previous : Text
+	var CLI_LastErrors : Collection
+	$inFile:=This._inputFile($input)
+	If (Not($inFile.ok))
+		return $inFile
+	End if
+	$outFile:=Get 4D folder(Temporary folder).file("shadow-out-"+Generate UUID+".png")
+	$result:=This._execute($command; $inFile.file; $outFile; $options; True)
+	If ($inFile.temporary)
+		$inFile.file.delete()
+	End if
+	If (Not($result.ok))
+		If ($outFile.exists)
+			$outFile.delete()
+		End if
+		return $result
+	End if
+	$previous:=Method called on error(ek local)
+	CLI_LastErrors:=Null
+	ON ERR CALL("_CaptureError"; ek local)
+	$pic:=$outFile.picture
+	ON ERR CALL($previous; ek local)
+	If ($outFile.exists)
+		$outFile.delete()
+	End if
+	If (($pic=Null) | (Value type($pic)#Is picture) | (CLI_LastErrors#Null))
+		CLI_LastErrors:=Null
+		$result.ok:=False
+		$result.error:=New object("code"; "invalid_protocol"; "message"; "CLI output is not a decodable picture")
+		return $result
+	End if
+	CLI_LastErrors:=Null
+	$result.value:=New object("picture"; $pic; "width"; $result.value.width; "height"; $result.value.height; "format"; "png")
+
+Function _tempFile($prefix : Text; $ext : Text)->$file : 4D.File
+	$file:=Get 4D folder(Temporary folder).file($prefix+Generate UUID+$ext)
+
+Function _inputFile($input : Variant)->$resolved : Object
+	var $file : 4D.File
+	var $previous : Text
+	var CLI_LastErrors : Collection
+	$resolved:=New object("ok"; False; "temporary"; False)
+	Case of
 		: (Value type($input)=Is object)
-			// 4D.File — read contents
-			Try 
-				return $input.getContent()
-			Catch 
-				return Null
-			End try 
-			
-		Else 
-			return Null
-	End case 
-
-// Method: _runCommand(command; input; output; options; shadowOnly) → Object
-// Internal: build args and execute (file mode)
-Function _runCommand($command : Text; $input : Variant; $output : Variant; $options : Object; $shadowOnly : Boolean) : Object
-	
-	var $cliPath : Text
-	var $args : Collection
-	var $procResult : Object
-	var $json : Object
-	var $outputPath : Text
-	var $inputPath : Text
-	var $stdinBlob : Blob
-	var $useStdin : Boolean
-	
-	// Validate options
-	If ($options=Null)
-		$options := New object
-	End if 
-	
-	// Check CLI availability
-	$cliPath := This._cli.getBinaryPath()
-	If ($cliPath="")
-		return New object("ok"; False; "error"; New object("code"; "E_IO"; "message"; "shadow-cli binary not found"))
-	End if 
-	
-	// Determine input mode
-	$useStdin := False
-	$stdinBlob := Null
-	
-	Case of 
+			If (Not(OB Instance of($input; 4D.File)))
+				$resolved.error:=New object("code"; "invalid_argument"; "message"; "Input must be a 4D.File, Text path, 4D.Picture or Blob")
+				return $resolved
+			End if
+			$resolved.ok:=True
+			$resolved.file:=$input
+		: (Value type($input)=Is text)
+			$resolved.ok:=True
+			$resolved.file:=File($input; fk platform path)
 		: (Value type($input)=Is picture)
-			// 4D.Picture → convert to blob, pipe via stdin
-			$stdinBlob := This._inputToBlob($input)
-			If ($stdinBlob=Null)
-				return New object("ok"; False; "error"; New object("code"; "E_ARGS"; "message"; "failed to convert picture to blob"))
-			End if 
-			$useStdin := True
-			$inputPath := "-"
-			
+			$file:=This._tempFile("shadow-in-"; ".png")
+			$previous:=Method called on error(ek local)
+			CLI_LastErrors:=Null
+			ON ERR CALL("_CaptureError"; ek local)
+			$file.picture:=$input
+			ON ERR CALL($previous; ek local)
+			If (CLI_LastErrors#Null)
+				CLI_LastErrors:=Null
+				If ($file.exists)
+					$file.delete()
+				End if
+				$resolved.error:=New object("code"; "invalid_argument"; "message"; "Could not encode input Picture as PNG")
+				return $resolved
+			End if
+			CLI_LastErrors:=Null
+			$resolved.ok:=True
+			$resolved.file:=$file
+			$resolved.temporary:=True
 		: (Value type($input)=Is blob)
-			// Blob mode — feed via stdin
-			$useStdin := True
-			$stdinBlob := $input
-			$inputPath := "-"
-			
-		: (Value type($input)=Is object)
-			// File mode — validate it's a File object
-			Try 
-				$inputPath := $input.path
-			Catch 
-				return New object("ok"; False; "error"; New object("code"; "E_ARGS"; "message"; "input must be a 4D.File, 4D.Picture, or Blob"))
-			End try 
-			
-		Else 
-			return New object("ok"; False; "error"; New object("code"; "E_ARGS"; "message"; "input must be a 4D.File, 4D.Picture, or Blob"))
-	End case 
-	
-	// Determine output mode
-	If (Value type($output)=Is object)
-		Try 
-			$outputPath := $output.path
-		Catch 
-			return New object("ok"; False; "error"; New object("code"; "E_ARGS"; "message"; "output must be a 4D.File"))
-		End try 
-	Else 
-		return New object("ok"; False; "error"; New object("code"; "E_ARGS"; "message"; "output must be a 4D.File"))
-	End if 
-	
-	// Build arguments
-	$args := This._buildArgs($command; $inputPath; $outputPath; $options; $shadowOnly)
-	
-	// Execute
-	If ($useStdin)
-		$procResult := This._process.execute($cliPath; $args; $stdinBlob)
-	Else 
-		$procResult := This._process.executeSimple($cliPath; $args)
-	End if 
-	
-	// Parse result
-	If ($procResult.exitCode=0)
-		// Success — parse JSON response
-		$json := JSON Parse($procResult.response)
-		return New object("ok"; True; "value"; $json)
-	Else 
-		// Error — parse stderr JSON
-		Try 
-			$json := JSON Parse($procResult.responseError)
-		Catch 
-			$json := New object("protocol"; 1; "error"; New object("code"; "E_RUNTIME"; "message"; $procResult.responseError))
-		End try 
-		return New object("ok"; False; "error"; $json.error)
-	End if 
+			$file:=This._tempFile("shadow-in-"; ".png")
+			$previous:=Method called on error(ek local)
+			CLI_LastErrors:=Null
+			ON ERR CALL("_CaptureError"; ek local)
+			BLOB TO DOCUMENT($input; $file.path)
+			ON ERR CALL($previous; ek local)
+			If (CLI_LastErrors#Null)
+				CLI_LastErrors:=Null
+				If ($file.exists)
+					$file.delete()
+				End if
+				$resolved.error:=New object("code"; "invalid_argument"; "message"; "Could not write input Blob to a temporary file")
+				return $resolved
+			End if
+			CLI_LastErrors:=Null
+			$resolved.ok:=True
+			$resolved.file:=$file
+			$resolved.temporary:=True
+		Else
+			$resolved.error:=New object("code"; "invalid_argument"; "message"; "Input must be a 4D.File, Text path, 4D.Picture or Blob")
+	End case
 
-// Method: _buildArgs(command; inputPath; outputPath; options; shadowOnly) → Collection
-// Build the CLI argument collection from options.
-Function _buildArgs($command : Text; $inputPath : Text; $outputPath : Text; $options : Object; $shadowOnly : Boolean) : Collection
-	
+Function _outputFile($output : Variant)->$resolved : Object
+	$resolved:=New object("ok"; False)
+	Case of
+		: (Value type($output)=Is object)
+			If (Not(OB Instance of($output; 4D.File)))
+				$resolved.error:=New object("code"; "invalid_argument"; "message"; "Output must be a 4D.File or Text path")
+				return $resolved
+			End if
+			$resolved.ok:=True
+			$resolved.file:=$output
+		: (Value type($output)=Is text)
+			$resolved.ok:=True
+			$resolved.file:=File($output; fk platform path)
+		Else
+			$resolved.error:=New object("code"; "invalid_argument"; "message"; "Output must be a 4D.File or Text path")
+	End case
+
+Function _arguments($command : Text; $inputFile : 4D.File; $outputFile : 4D.File; $options : Variant; $pngOnly : Boolean)->$built : Object
 	var $args : Collection
-	
-	$args := New collection($command)
-	
-	// --input
-	$args.push("--input")
-	$args.push($inputPath)
-	
-	// --output
-	$args.push("--output")
-	$args.push($outputPath)
-	
-	// --type
-	$args.push("--type")
-	$args.push(This._getOption($options; "type"; "drop"))
-	
-	// --opacity
-	$args.push("--opacity")
-	$args.push(String(This._getOption($options; "opacity"; 0.5)))
-	
-	// --offset-x
-	$args.push("--offset-x")
-	$args.push(String(This._getOption($options; "offset-x"; 5)))
-	
-	// --offset-y
-	$args.push("--offset-y")
-	$args.push(String(This._getOption($options; "offset-y"; 5)))
-	
-	// --blur
-	$args.push("--blur")
-	$args.push(String(This._getOption($options; "blur"; 10.0)))
-	
-	// --color
-	$args.push("--color")
-	$args.push(This._getOption($options; "color"; "#000000"))
-	
-	// --scale
-	$args.push("--scale")
-	$args.push(String(This._getOption($options; "scale"; 1.0)))
-	
-	// --angle
-	$args.push("--angle")
-	$args.push(String(This._getOption($options; "angle"; 45)))
-	
-	// --length (optional)
-	If ($options.length#Undefined)
-		$args.push("--length")
-		$args.push(String($options.length))
-	End if 
-	
-	// --fade
-	$args.push("--fade")
-	$args.push(This._getOption($options; "fade"; "linear"))
-	
-	// --edge
-	$args.push("--edge")
-	$args.push(This._getOption($options; "edge"; "bottom"))
-	
-	// --curve-depth
-	$args.push("--curve-depth")
-	$args.push(String(This._getOption($options; "curve-depth"; 20.0)))
-	
-	// --light-x
-	$args.push("--light-x")
-	$args.push(String(This._getOption($options; "light-x"; -1.0)))
-	
-	// --light-y
-	$args.push("--light-y")
-	$args.push(String(This._getOption($options; "light-y"; -1.0)))
-	
-	// --light-z
-	$args.push("--light-z")
-	$args.push(String(This._getOption($options; "light-z"; 40.0)))
-	
-	// --canvas-expand
-	$args.push("--canvas-expand")
-	$args.push(String(This._getOption($options; "canvas-expand"; 20)))
-	
-	// --format (only if specified; picture mode forces png separately)
-	If ($options.format#Undefined)
-		$args.push("--format")
-		$args.push($options.format)
-	End if 
-	
-	// --background
-	$args.push("--background")
-	$args.push(This._getOption($options; "background"; "transparent"))
-	
-	// --shadow-only flag
-	If ($shadowOnly)
-		$args.push("--shadow-only")
-	End if 
-	
-	return $args
+	var $allowed; $numbers; $texts : Collection
+	var $key; $value : Variant
+	var $text : Text
+	$allowed:=New collection("type"; "opacity"; "offset-x"; "offset-y"; "blur"; "color"; "scale"; "angle"; "length"; "fade"; "edge"; "curve-depth"; "light-x"; "light-y"; "light-z"; "canvas-expand"; "format"; "background")
+	$numbers:=New collection("opacity"; "offset-x"; "offset-y"; "blur"; "scale"; "angle"; "curve-depth"; "light-x"; "light-y"; "light-z"; "canvas-expand")
+	$texts:=New collection("type"; "color"; "fade"; "edge"; "format"; "background")
+	$args:=New collection($command; "--input"; $inputFile; "--output"; $outputFile)
+	If (($options=Null) | (Value type($options)=Is undefined))
+		If ($pngOnly)
+			$args.push("--format"; "png")
+		End if
+		$built:=New object("ok"; True; "arguments"; $args)
+		return $built
+	End if
+	If (Value type($options)#Is object)
+		$built:=New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "Options must be an Object"))
+		return $built
+	End if
+	For each ($key; OB Keys($options))
+		If ($allowed.indexOf($key)<0)
+			$built:=New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "Unsupported option: "+$key))
+			return $built
+		End if
+		$value:=$options[$key]
+		If ($value#Null)
+			Case of
+				: ($numbers.indexOf($key)>=0)
+					Case of
+						: ((Value type($value)=Is real) | (Value type($value)=Is longint) | (Value type($value)=Is integer))
+							$text:=JSON Stringify($value)
+						: (Value type($value)=Is text)
+							If (Not(Match regex("^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$"; $value)))
+								$built:=New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; $key+" must be a Number or decimal Text"))
+								return $built
+							End if
+							$text:=$value
+						Else
+							$built:=New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; $key+" must be a Number or decimal Text"))
+							return $built
+					End case
+					$args.push("--"+$key; $text)
+				: ($key="length")
+					Case of
+						: (Value type($value)=Is text)
+							$text:=$value
+						: ((Value type($value)=Is real) | (Value type($value)=Is longint) | (Value type($value)=Is integer))
+							$text:=JSON Stringify($value)
+						Else
+							$built:=New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "length must be Text or a Number"))
+							return $built
+					End case
+					If (Position(Char(0); $text; *)>0)
+						$built:=New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "NUL is not permitted in options"))
+						return $built
+					End if
+					$args.push("--"+$key; $text)
+				: ($texts.indexOf($key)>=0)
+					If (Value type($value)#Is text)
+						$built:=New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; $key+" must be Text"))
+						return $built
+					End if
+					If (Position(Char(0); $value; *)>0)
+						$built:=New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "NUL is not permitted in options"))
+						return $built
+					End if
+					$args.push("--"+$key; $value)
+			End case
+		End if
+	End for each
+	If ($pngOnly)
+		$args.push("--format"; "png")
+	End if
+	$built:=New object("ok"; True; "arguments"; $args)
 
-// Method: _getOption(options; key; default) → Variant
-// Helper: safely get an option value with a default
-Function _getOption($options : Object; $key : Text; $default : Variant) : Variant
-	
-	If ($options[$key]#Undefined)
-		return $options[$key]
-	Else 
-		return $default
-	End if 
+Function _jsonObject($text : Text)->$parsed : Object
+	var $payload : Variant
+	var $previous : Text
+	var CLI_LastErrors : Collection
+	$previous:=Method called on error(ek local)
+	CLI_LastErrors:=Null
+	ON ERR CALL("_CaptureError"; ek local)
+	$payload:=JSON Parse($text)
+	ON ERR CALL($previous; ek local)
+	If (CLI_LastErrors#Null)
+		CLI_LastErrors:=Null
+		$parsed:=New object("ok"; False)
+		return $parsed
+	End if
+	CLI_LastErrors:=Null
+	If (Value type($payload)#Is object)
+		$parsed:=New object("ok"; False)
+		return $parsed
+	End if
+	$parsed:=New object("ok"; True; "value"; $payload)
+
+Function _validEnvelope($payload : Variant; $command : Text; $isError : Boolean)->$valid : Boolean
+	$valid:=False
+	If (Value type($payload)#Is object)
+		return $valid
+	End if
+	If ((Value type($payload.protocol)#Is real) & (Value type($payload.protocol)#Is longint) & (Value type($payload.protocol)#Is integer))
+		return $valid
+	End if
+	If ($payload.protocol#1)
+		return $valid
+	End if
+	If ($isError)
+		If (Value type($payload.error)#Is object)
+			return $valid
+		End if
+		If ((Value type($payload.error.code)#Is text) | (Value type($payload.error.message)#Is text))
+			return $valid
+		End if
+		$valid:=True
+		return $valid
+	End if
+	If (OB Is defined($payload; "error"))
+		return $valid
+	End if
+	Case of
+		: ($command="version")
+			If (Value type($payload.version)#Is text)
+				return $valid
+			End if
+		: ($command="capabilities")
+			If (Value type($payload.capabilities)#Is object)
+				return $valid
+			End if
+		: (($command="generate") | ($command="shadow-only"))
+			If ($payload.ok#True)
+				return $valid
+			End if
+			If (Value type($payload.output)#Is text)
+				return $valid
+			End if
+			If (((Value type($payload.width)=Is real) | (Value type($payload.width)=Is longint) | (Value type($payload.width)=Is integer)) & ($payload.width>0))
+				return $valid
+			End if
+			If (((Value type($payload.height)=Is real) | (Value type($payload.height)=Is longint) | (Value type($payload.height)=Is integer)) & ($payload.height>0))
+				return $valid
+			End if
+		Else
+			return $valid
+	End case
+	$valid:=True
+
+Function _decode($result : Object; $command : Text)->$decoded : Object
+	var $payload : Variant
+	var $parsed : Object
+	var $stream : Text
+	If (Not($result.ok))
+		// Launch/process failures that are not a CLI envelope pass through.
+		If ((Value type($result.error)=Is object) & ($result.error.code#"cli_error"))
+			return $result
+		End if
+		// Nonzero exit: the CLI reports errors as a JSON envelope on stderr.
+		$stream:=$result.stderr
+		If ((Value type($stream)#Is text) | ($stream=""))
+			return $result
+		End if
+		If (Not(Match regex("^[^\r\n]+\n$"; $stream)))
+			$result.error:=New object("code"; "invalid_protocol"; "message"; "CLI error response must be one JSON line ending in LF")
+			return $result
+		End if
+		$parsed:=This._jsonObject($stream)
+		If (Not($parsed.ok))
+			$result.error:=New object("code"; "invalid_protocol"; "message"; "CLI stderr is not a JSON object"; "details"; $stream)
+			return $result
+		End if
+		$payload:=$parsed.value
+		If (Not(This._validEnvelope($payload; $command; True)))
+			$result.error:=New object("code"; "invalid_protocol"; "message"; "Invalid CLI error envelope")
+			return $result
+		End if
+		$result.ok:=False
+		$result.error:=$payload.error
+		$result.value:=$payload
+		return $result
+	End if
+	// Success: one JSON line on stdout, empty stderr, exit code zero.
+	If ((Value type($result.stdout)#Is text) | ($result.stderr#"") | ($result.exitCode#0))
+		$result.ok:=False
+		$result.error:=New object("code"; "invalid_protocol"; "message"; "Success requires Text stdout, empty Text stderr and exit code zero")
+		return $result
+	End if
+	If (Not(Match regex("^[^\r\n]+\n$"; $result.stdout)))
+		$result.ok:=False
+		$result.error:=New object("code"; "invalid_protocol"; "message"; "CLI response must be one JSON line ending in LF")
+		return $result
+	End if
+	$parsed:=This._jsonObject($result.stdout)
+	If (Not($parsed.ok))
+		$result.ok:=False
+		$result.error:=New object("code"; "invalid_protocol"; "message"; "CLI response is not a JSON object"; "details"; $result.stdout)
+		return $result
+	End if
+	$payload:=$parsed.value
+	If (Not(This._validEnvelope($payload; $command; False)))
+		$result.ok:=False
+		$result.error:=New object("code"; "invalid_protocol"; "message"; "Invalid CLI response envelope")
+		return $result
+	End if
+	$result.value:=$payload
+	$decoded:=$result

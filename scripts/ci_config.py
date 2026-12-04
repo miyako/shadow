@@ -32,14 +32,15 @@ def cmd_assemble(args):
     print("=== Assembling resources ===")
     
     bin_dir = os.path.join(COMPONENT_RESOURCES, "bin")
-    os.makedirs(bin_dir, exist_ok=True)
+    os.makedirs(os.path.join(bin_dir, "macOS"), exist_ok=True)
+    os.makedirs(os.path.join(bin_dir, "Windows"), exist_ok=True)
     
     assembled = []
     
     # macOS universal
     universal_path = os.path.join(CLI_TARGET_DIR, "universal", "shadow-cli")
     if os.path.isfile(universal_path):
-        dest = os.path.join(bin_dir, "shadow-cli")
+        dest = os.path.join(bin_dir, "macOS", "shadow-cli")
         shutil.copy2(universal_path, dest)
         os.chmod(dest, 0o755)
         manifest = {
@@ -60,7 +61,7 @@ def cmd_assemble(args):
     if not os.path.isfile(windows_path):
         windows_path = os.path.join(CLI_TARGET_DIR, "release", "shadow-cli.exe")
     if os.path.isfile(windows_path):
-        dest = os.path.join(bin_dir, "shadow-cli.exe")
+        dest = os.path.join(bin_dir, "Windows", "shadow-cli.exe")
         shutil.copy2(windows_path, dest)
         manifest = {
             "target": "windows-x64",
@@ -98,24 +99,28 @@ def cmd_verify(args):
         return False
     
     all_ok = True
-    for fname in os.listdir(bin_dir):
-        if fname.endswith(".manifest.json"):
-            manifest_path = os.path.join(bin_dir, fname)
-            with open(manifest_path) as f:
-                manifest = json.load(f)
-            
-            binary_path = os.path.join(bin_dir, manifest["binary"])
-            if not os.path.isfile(binary_path):
-                print(f"  [FAIL] Binary missing: {manifest['binary']}")
-                all_ok = False
-                continue
-            
-            actual_sha = compute_sha256(binary_path)
-            if actual_sha != manifest["sha256"]:
-                print(f"  [FAIL] SHA256 mismatch for {manifest['binary']}")
-                all_ok = False
-            else:
-                print(f"  [OK] {manifest['target']}: SHA256 verified")
+    for platform in ("macOS", "Windows"):
+        platform_dir = os.path.join(bin_dir, platform)
+        if not os.path.isdir(platform_dir):
+            continue
+        for fname in os.listdir(platform_dir):
+            if fname.endswith(".manifest.json"):
+                manifest_path = os.path.join(platform_dir, fname)
+                with open(manifest_path) as f:
+                    manifest = json.load(f)
+                
+                binary_path = os.path.join(platform_dir, manifest["binary"])
+                if not os.path.isfile(binary_path):
+                    print(f"  [FAIL] Binary missing: {platform}/{manifest['binary']}")
+                    all_ok = False
+                    continue
+                
+                actual_sha = compute_sha256(binary_path)
+                if actual_sha != manifest["sha256"]:
+                    print(f"  [FAIL] SHA256 mismatch for {platform}/{manifest['binary']}")
+                    all_ok = False
+                else:
+                    print(f"  [OK] {manifest['target']}: SHA256 verified")
     
     return all_ok
 
@@ -127,6 +132,9 @@ def cmd_check(args):
     component = os.path.join(REPO_ROOT, "component", "shadow")
     expected = [
         "Project/shadow.4DProject",
+        "Project/Sources/settings.4DSettings",
+        "Project/Sources/catalog.4DCatalog",
+        "Project/Sources/folders.json",
         "Project/Sources/Classes/Generator.4dm",
         "Project/Sources/Classes/_CLI.4dm",
         "Project/Sources/Classes/_Process.4dm",

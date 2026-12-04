@@ -131,8 +131,57 @@ cargo build --release
 
 ### Utiliser comme composant 4D
 
-Le dossier `component/shadow/` contient un composant 4D qui encapsule la CLI. Consultez
-[Documentation/Classes/Generator.md](component/shadow/Documentation/Classes/Generator.md) pour l'API.
+`component/shadow/` est un véritable composant 4D qui encapsule `shadow-cli` :
+l'hôte appelle `cs.Shadow.Generator` et le composant lance l'exécutable
+fourni comme processus séparé via `4D.SystemWorker`. Installez-le via le
+gestionnaire de dépendances 4D ou en copiant le composant dans le dossier
+`Components/` de l'hôte ; la CLI est livrée dans le composant sous
+`Resources/bin/`.
+
+Le code hôte utilise l'espace de noms `Shadow` ; le code interne du composant
+utilise `cs.Generator`. La classe publique est **`Generator`** avec six
+méthodes : `generate`, `shadowOnly`, `generatePicture`, `shadowOnlyPicture`,
+`version` et `capabilities`. Référence complète de l'API :
+[Documentation/Classes/Generator.md](component/shadow/Documentation/Classes/Generator.md)
+(helpers : [_CLI](component/shadow/Documentation/Classes/_CLI.md),
+[_Process](component/shadow/Documentation/Classes/_Process.md)).
+
+```4d
+var $tool : cs.Shadow.Generator
+var $target : Text
+var $result : Object
+$target:="macOS-universal"
+If (Is Windows)
+  $target:="Windows-x64"
+End if
+$tool:=cs.Shadow.Generator.new($target)
+
+// Fichier en entrée, fichier en sortie — ombre portée douce
+$result:=$tool.generate( \
+  Folder(fk resources folder).file("icon.png"); \
+  Folder(fk temporary folder).file("icon_shadowed.png"); \
+  New object("type"; "drop"; "blur"; 12; "opacity"; 0.4; "offset-x"; 8; "offset-y"; 8))
+If ($result.ok)
+  ALERT("Shadow written: "+String($result.value.width)+"x"+String($result.value.height))
+Else
+  ALERT($result.error.code+": "+$result.error.message)
+End if
+
+// Image en entrée, image en sortie — aucun fichier à gérer
+$result:=$tool.generatePicture($myPicture; New object("type"; "inner"; "blur"; 10))
+If ($result.ok)
+  // $result.value.picture est un 4D.Picture affichable
+End if
+```
+
+Les entrées acceptent `4D.File`, un chemin Text, `4D.Picture` ou `Blob` ; les
+sorties acceptent `4D.File` ou un chemin Text. Les méthodes image utilisent des
+fichiers PNG temporaires en interne et les suppriment toujours. Les appels sont
+synchrones avec un délai de 30 secondes. Le succès renvoie
+`{ok:true, value:{...}}` ; les échecs renvoient `{ok:false, error:{code,message}}`
+où `code` est le `E_ARGS`, `E_IO` ou `E_RUNTIME` de la CLI, ou un code du
+composant tel que `invalid_argument`, `missing_executable` ou
+`invalid_protocol`.
 
 ## Utilisation
 

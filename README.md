@@ -128,8 +128,63 @@ cargo build --release
 
 ### Use as a 4D component
 
-The `component/shadow/` directory contains a 4D component that wraps the CLI. See
-[Documentation/Classes/Generator.md](component/shadow/Documentation/Classes/Generator.md) for the API.
+`component/shadow/` is a real 4D component that wraps `shadow-cli`: the host
+calls `cs.Shadow.Generator` and the component launches the bundled executable
+as a separate process through `4D.SystemWorker`. Install it through the 4D
+Dependency manager or by copying the component into the host's `Components/`
+folder; the CLI ships inside the component under `Resources/bin/`.
+
+Host code uses the `Shadow` namespace; component-internal code uses
+`cs.Generator`. The public class is **`Generator`** with six methods:
+`generate`, `shadowOnly`, `generatePicture`, `shadowOnlyPicture`, `version`
+and `capabilities`. Full API reference:
+[Documentation/Classes/Generator.md](component/shadow/Documentation/Classes/Generator.md)
+(helpers: [_CLI](component/shadow/Documentation/Classes/_CLI.md),
+[_Process](component/shadow/Documentation/Classes/_Process.md)).
+
+#### Working host sample
+
+```4d
+var $tool : cs.Shadow.Generator
+var $target : Text
+var $result : Object
+$target:="macOS-universal"
+If (Is Windows)
+  $target:="Windows-x64"
+End if
+$tool:=cs.Shadow.Generator.new($target)
+
+// File in, file out — soft drop shadow
+$result:=$tool.generate( \
+  Folder(fk resources folder).file("icon.png"); \
+  Folder(fk temporary folder).file("icon_shadowed.png"); \
+  New object("type"; "drop"; "blur"; 12; "opacity"; 0.4; "offset-x"; 8; "offset-y"; 8))
+If ($result.ok)
+  ALERT("Shadow written: "+String($result.value.width)+"x"+String($result.value.height))
+Else
+  ALERT($result.error.code+": "+$result.error.message)
+End if
+
+// Picture in, picture out — no files to manage
+$result:=$tool.generatePicture($myPicture; New object("type"; "inner"; "blur"; 10))
+If ($result.ok)
+  // $result.value.picture is a 4D.Picture ready to display
+End if
+```
+
+Inputs accept `4D.File`, Text path, `4D.Picture` or `Blob`; outputs accept
+`4D.File` or Text path. Picture methods stage temporary PNG files internally
+and always clean them up. Calls are synchronous with a 30-second timeout.
+Success returns `{ok:true, value:{...}}`; failures return
+`{ok:false, error:{code,message}}` where `code` is the CLI's own `E_ARGS`,
+`E_IO` or `E_RUNTIME`, or a component-level code such as `invalid_argument`,
+`missing_executable` or `invalid_protocol`.
+
+```4d
+// Introspection
+$tool.version()       // bundled CLI version and protocol
+$tool.capabilities()  // supported shadow types and parameters
+```
 
 ## Usage
 

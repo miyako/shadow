@@ -6,11 +6,17 @@ var $result : Object
 var $allPassed : Boolean
 var $inputFile : 4D.File
 var $outputFile : 4D.File
+var $target : Text
 
 $allPassed := True
 
+$target:="macOS-universal"
+If (Is Windows)
+	$target:="Windows-x64"
+End if
+
 // Test 1: Constructor
-$shadow := cs.Shadow.Generator.new()
+$shadow := cs.Shadow.Generator.new($target)
 ASSERT($shadow#Null; "Generator.new() returned Null")
 print("  [PASS] Generator.new()")
 
@@ -18,7 +24,7 @@ print("  [PASS] Generator.new()")
 $result := $shadow.version()
 If ($result.ok)
 	ASSERT($result.value.protocol=1; "version() protocol should be 1")
-	ASSERT($result.value.version="0.1.0"; "version() should return 0.1.0")
+	ASSERT($result.value.version="0.3.0"; "version() should return 0.3.0")
 	print("  [PASS] version(): protocol=" + String($result.value.protocol) + " version=" + $result.value.version)
 Else 
 	$allPassed := False

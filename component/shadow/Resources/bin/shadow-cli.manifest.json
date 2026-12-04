@@ -1,6 +1,0 @@
-{
-  "target": "macos-universal",
-  "binary": "shadow-cli",
-  "sha256": "a9f66a229485aac6c9b858c37210eadb794fad8933641d2e27de292e5a626c91",
-  "size_bytes": 12183504
-}

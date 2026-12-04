@@ -1,142 +1,97 @@
-// _Process.4dm — Internal class: SystemWorker execution wrapper
-// Handles argument quoting, stdin/stdout, error capture
-// Supports both text output (file mode) and blob output (picture mode)
+Function quote($argument : Text)->$quoted : Text
+	var $i; $slashes; $j : Integer
+	var $character : Text
+	$quoted:="\""
+	$slashes:=0
+	For ($i; 1; Length($argument))
+		$character:=Substring($argument; $i; 1)
+		If (Is Windows)
+			Case of
+				: ($character="\\")
+					$slashes+=1
+				: ($character="\"")
+					For ($j; 1; (2*$slashes)+1)
+						$quoted+="\\"
+					End for
+					$quoted+="\""
+					$slashes:=0
+				Else
+					For ($j; 1; $slashes)
+						$quoted+="\\"
+					End for
+					$quoted+=$character
+					$slashes:=0
+			End case
+		Else
+			If (($character="\\") | ($character="\""))
+				$quoted+="\\"
+			End if
+			$quoted+=$character
+		End if
+	End for
+	For ($j; 1; 2*$slashes)
+		$quoted+="\\"
+	End for
+	$quoted+="\""
 
-Class extends Object
-
-// Constructor
-Class constructor
-
-// Method: quote(text) → Text
-// Safely quote an argument for the command line (no shell interpretation)
-Function quote($text : Text) : Text
-	
-	// Escape any embedded double quotes
-	$text := Replace string($text; "\""; "\\\""; *)
-	
-	// Wrap in double quotes
-	return "\""+$text+"\""
-
-// Method: buildCommandLine($cliPath : Text; $args : Collection) : Text
-// Build a safely quoted command line from the CLI path and arguments
-Function buildCommandLine($cliPath : Text; $args : Collection) : Text
-	
-	var $cmd : Text
-	var $i : Integer
-	var $arg : Text
-	
-	// Quote the CLI path (may contain spaces)
-	$cmd := This.quote($cliPath)
-	
-	// Append each quoted argument
-	For ($i; 0; $args.length-1)
-		$arg := String($args[$i])
-		// Reject embedded NUL characters (security)
-		If (Position(Char(0); $arg; *)>0)
-			Throw (-1; "Embedded NUL character detected in argument")
-		End if 
-		$cmd := $cmd+" "+This.quote($arg)
-	End for 
-	
-	return $cmd
-
-// Method: execute($cliPath : Text; $args : Collection; $stdinBlob : Blob) : Object
-// Execute the CLI with the given arguments, optionally feeding stdin blob.
-// stdout is captured as text (for JSON protocol responses).
-// Returns: {response, responseError, exitCode, errors}
-Function execute($cliPath : Text; $args : Collection; $stdinBlob : Variant) : Object
-	
-	var $cmd : Text
-	var $worker : 4D.SystemWorker
+Function execute($file : 4D.File; $arguments : Collection)->$result : Object
+	var $command; $argument : Text
+	var $value : Variant
 	var $options : Object
-	var $result : Object
-	
-	// Build command line
-	$cmd := This.buildCommandLine($cliPath; $args)
-	
-	// Configure SystemWorker options
-	$options := New object
-	$options.hideWindow := True
-	$options.timeout := 30
-	$options.encoding := "UTF-8"
-	$options.responseType := "text"
-	$options.errorType := "text"
-	
-	// Create worker
-	$worker := 4D.SystemWorker.new($cmd; $options)
-	
-	// Feed stdin if blob provided
-	If ($stdinBlob#Null)
-		If (Value type($stdinBlob)=Is blob)
-			$worker.postMessage($stdinBlob)
-		End if 
-	End if 
-	
-	// Close stdin
-	$worker.closeInput()
-	
-	// Wait for completion
-	$worker.wait()
-	
-	// Build result object
-	$result := New object
-	$result.response := $worker.response
-	$result.responseError := $worker.responseError
-	$result.exitCode := $worker.exitCode
-	$result.errors := $worker.errors
-	
-	return $result
-
-// Method: executeSimple($cliPath : Text; $args : Collection) : Object
-// Execute without stdin blob (file-path mode only)
-Function executeSimple($cliPath : Text; $args : Collection) : Object
-	
-	return This.execute($cliPath; $args; Null)
-
-// Method: executeBlobOutput($cliPath : Text; $args : Collection; $stdinBlob : Blob) → Object
-// Execute the CLI with stdin blob input and capture stdout as a blob (binary).
-// Used for picture-in / picture-out mode where stdout carries raw PNG bytes.
-// The JSON protocol line is emitted on stderr in this mode.
-// Returns: {outputBlob: Blob, responseError: Text, exitCode: Integer, errors: Object}
-Function executeBlobOutput($cliPath : Text; $args : Collection; $stdinBlob : Variant) : Object
-	
-	var $cmd : Text
+	var $previous : Text
+	var $launchErrors : Collection
+	var CLI_LastErrors : Collection
 	var $worker : 4D.SystemWorker
-	var $options : Object
-	var $result : Object
-	
-	// Build command line
-	$cmd := This.buildCommandLine($cliPath; $args)
-	
-	// Configure SystemWorker options — responseType blob for binary stdout
-	$options := New object
-	$options.hideWindow := True
-	$options.timeout := 30
-	$options.encoding := "UTF-8"
-	$options.responseType := "blob"
-	$options.errorType := "text"
-	
-	// Create worker
-	$worker := 4D.SystemWorker.new($cmd; $options)
-	
-	// Feed stdin if blob provided
-	If ($stdinBlob#Null)
-		If (Value type($stdinBlob)=Is blob)
-			$worker.postMessage($stdinBlob)
-		End if 
-	End if 
-	
-	// Close stdin
+	If (($file=Null) | ($arguments=Null))
+		return New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "Executable File and arguments Collection are required"))
+	End if
+	$command:=This.quote($file.path)
+	For each ($value; $arguments)
+		If ((Value type($value)#Is text) & (Value type($value)#Is object))
+			return New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "Arguments must be Text, File or Folder"))
+		End if
+		Case of
+			: (Value type($value)=Is text)
+				$argument:=$value
+			: (OB Instance of($value; 4D.File))
+				$argument:=File($value.platformPath; fk platform path).path
+				If (Is Windows)
+					$argument:=$value.platformPath
+				End if
+			: (OB Instance of($value; 4D.Folder))
+				$argument:=Folder($value.platformPath; fk platform path).path
+				If (Is Windows)
+					$argument:=$value.platformPath
+				End if
+			Else
+				return New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "Arguments must be Text, File or Folder"))
+		End case
+		If (Position(Char(0); $argument; *)>0)
+			return New object("ok"; False; "error"; New object("code"; "invalid_argument"; "message"; "NUL is not permitted in process arguments"))
+		End if
+		$command+=" "+This.quote($argument)
+	End for each
+	$options:=New object("dataType"; "text"; "encoding"; "UTF-8"; "hideWindow"; True; "timeout"; 30; "currentDirectory"; $file.parent)
+	$previous:=Method called on error(ek local)
+	CLI_LastErrors:=Null
+	ON ERR CALL("_CaptureError"; ek local)
+	$worker:=4D.SystemWorker.new($command; $options)
+	ON ERR CALL($previous; ek local)
+	$launchErrors:=CLI_LastErrors
+	CLI_LastErrors:=Null
+	If ($worker=Null)
+		return New object("ok"; False; "error"; New object("code"; "launch_failed"; "message"; "4D could not create the system worker"; "details"; $launchErrors))
+	End if
 	$worker.closeInput()
-	
-	// Wait for completion
 	$worker.wait()
-	
-	// Build result object
-	$result := New object
-	$result.outputBlob := $worker.response
-	$result.responseError := $worker.responseError
-	$result.exitCode := $worker.exitCode
-	$result.errors := $worker.errors
-	
-	return $result
+	$result:=New object("ok"; False; "stdout"; $worker.response; "stderr"; $worker.responseError; "exitCode"; $worker.exitCode)
+	Case of
+		: ($worker.errors#Null)
+			$result.error:=New object("code"; "process_error"; "message"; "System worker execution failed"; "details"; $worker.errors)
+		: ($worker.exitCode=Null)
+			$result.error:=New object("code"; "process_terminated"; "message"; "Process did not exit normally (including timeout)")
+		: ($worker.exitCode#0)
+			$result.error:=New object("code"; "cli_error"; "message"; $worker.responseError)
+		Else
+			$result.ok:=True
+	End case
