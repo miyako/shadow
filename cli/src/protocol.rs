@@ -170,7 +170,7 @@ mod tests {
         let v = version_response();
         let json = serde_json::to_string(&v).unwrap();
         assert!(json.contains("\"protocol\":1"));
-        assert!(json.contains("\"version\":\"0.1.0\""));
+        assert!(json.contains("\"version\":\"0.2.0\""));
     }
 
     #[test]

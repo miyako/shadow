@@ -82,8 +82,18 @@ def check_cli_contract():
         print(f"  [MISSING] {test_path}")
         return False
     
+    binary = None
+    for sub in ("debug", "release"):
+        cand = os.path.join(REPO_ROOT, "cli", "target", sub, "shadow-cli")
+        if os.path.isfile(cand):
+            binary = cand
+            break
+    if binary is None:
+        print("  [SKIP] CLI binary not built (covered by the 'CLI Tests' job)")
+        return True
+
     result = subprocess.run(
-        [sys.executable, test_path],
+        [sys.executable, test_path, binary],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True
