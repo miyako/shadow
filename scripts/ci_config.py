@@ -152,6 +152,8 @@ def cmd_check(args):
         "Project/Sources/dependencies.json",
         "Documentation/Classes/Generator.md",
         "Resources/en.lproj/syntaxEN.json",
+        "Resources/logo.png",
+        "Resources/logo.svg",
     ]
     
     all_ok = True

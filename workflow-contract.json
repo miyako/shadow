@@ -21,6 +21,7 @@
   },
   "acceptance_gate": {
     "unit_tests": "python3 -m unittest discover -s tests -v",
+    "icon_generation": "python3 scripts/generate_icons.py --check",
     "cli_builds": ["macos-arm64", "macos-x64", "windows-x64"],
     "lipo_universal": true,
     "tool4d_compilation": true,

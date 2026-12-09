@@ -31,6 +31,8 @@ def check_component_structure():
         "Documentation/Classes/Generator.md",
         "Resources/en.lproj/syntaxEN.json",
         "Resources/licenses/LICENSE.txt",
+        "Resources/logo.png",
+        "Resources/logo.svg",
     ]
     
     all_found = True

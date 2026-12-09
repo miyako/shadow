@@ -63,8 +63,12 @@ def main():
     # 4. Component structure
     p, _ = run_check("Component structure", "python3 scripts/ci_config.py check")
     results["component_structure"] = p
-    
-    # 5. Component resource verification
+
+    # 5. Component icons
+    p, _ = run_check("Component icons", "python3 scripts/generate_icons.py --check")
+    results["component_icons"] = p
+
+    # 6. Component resource verification
     p, _ = run_check("Resource verification", "python3 scripts/ci_config.py verify")
     results["resource_verification"] = p
     

@@ -633,7 +633,8 @@ shadow/
 │   ├── workflows/
 │   │   ├── ci.yml
 │   │   ├── bump-version.yml
-│   │   └── build.yml
+│   │   ├── build.yml
+│   │   └── icons.yml
 │   └── copilot-instructions.md
 ├── AGENTS.md
 ├── assets/
@@ -820,6 +821,7 @@ THINK/ASK → Contract decisions → RUN → Implement → Test → Verify → A
 | `ci.yml` | Branch push / PR | No |
 | `bump-version.yml` | Manual dispatch | No (commit only) |
 | `build.yml` | Manual on `main` | Yes (tag + release) |
+| `icons.yml` | Push changing `assets/logo.png` | No (derived files only) |
 
 ### 11.3 Acceptance Gate
 

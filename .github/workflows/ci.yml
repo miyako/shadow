@@ -40,3 +40,6 @@ jobs:
 
       - name: Check component structure
         run: python3 scripts/test_4d.py
+
+      - name: Verify generated component icons
+        run: python3 scripts/generate_icons.py --check

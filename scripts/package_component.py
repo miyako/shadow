@@ -60,6 +60,8 @@ def validate_component():
         "Project/Sources/dependencies.json",
         "Documentation/Classes/Generator.md",
         "Resources/en.lproj/syntaxEN.json",
+        "Resources/logo.png",
+        "Resources/logo.svg",
     ]
 
     missing = []

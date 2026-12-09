@@ -16,6 +16,7 @@ cd cli && cargo build          # Build CLI
 cd cli && cargo test           # Run Rust unit tests
 python3 tests/test_cli.py      # Run CLI contract tests
 python3 scripts/test_4d.py     # Check component structure + CLI tests
+python3 scripts/generate_icons.py --check  # Verify derived icon files
 ```
 
 ## Architecture
