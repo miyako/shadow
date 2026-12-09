@@ -13,6 +13,10 @@
     "build.yml": {
       "trigger": "manual_on_main",
       "publishing": true
+    },
+    "icons.yml": {
+      "trigger": "push_on_assets_logo_change",
+      "publishing": false
     }
   },
   "acceptance_gate": {

@@ -81,6 +81,16 @@ def cmd_assemble(args):
     if os.path.isfile(licenses_src):
         print(f"  [OK] Licenses present")
     
+    # Component icon: derive the SVG and Resources copies from assets/logo.png
+    logo_src = os.path.join(REPO_ROOT, "assets", "logo.png")
+    if os.path.isfile(logo_src):
+        sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+        from generate_icons import generate as generate_icons
+        generate_icons(REPO_ROOT)
+        print("  [OK] Component icons derived from assets/logo.png")
+    else:
+        print("  [SKIP] assets/logo.png not found — no component icon update")
+    
     if assembled:
         print(f"\n  Assembled {len(assembled)} binaries")
     else:
