@@ -71,7 +71,7 @@ shadow-cli generate --input image.png --output out.png --type drop
 - Every public function must have a unit test.
 - Respect the `cli-contract.json` vectors — they are the source of truth.
 - Build all targets from the same commit/SHA.
-- `assets/logo.png` is the only icon source; the Icons workflow derives `assets/logo.svg` and `component/shadow/Resources/logo.*`, and CI runs `scripts/generate_icons.py --check`.
+- `assets/logo.png` is the only icon source and must be a non-interlaced 512x512 8-bit RGBA PNG; the Icons workflow derives `assets/logo.svg` and `component/shadow/Resources/logo.*`, and CI runs `scripts/generate_icons.py --check`.
 - Local acceptance is always `result:partial, release_ready:false`.
 
 ## 8. File Layout
