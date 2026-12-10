@@ -24,7 +24,7 @@ print("  [PASS] Generator.new()")
 $result := $shadow.version()
 If ($result.ok)
 	ASSERT($result.value.protocol=1; "version() protocol should be 1")
-	ASSERT($result.value.version="0.3.2"; "version() should return 0.3.2")
+	ASSERT($result.value.version="0.3.3"; "version() should return 0.3.3")
 	print("  [PASS] version(): protocol=" + String($result.value.protocol) + " version=" + $result.value.version)
 Else 
 	$allPassed := False
