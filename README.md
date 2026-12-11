@@ -126,88 +126,33 @@ cargo build --release
 # binary at cli/target/release/shadow-cli
 ```
 
-### Windows signing pilot (maintainers)
+### Windows signing canary (maintainers)
 
-**Central-service preparation (not wired):** the existing Build & Release
-`build-windows` job exposes `unsigned-artifact-id` (the numeric same-run artifact
-ID returned by pinned upload-artifact v4) and `unsigned-archive-sha256` (the
-SHA-256 of `shadow-cli-windows-x64.zip`, not GitHub's outer artifact digest).
-The archive layout and release consumers are unchanged. No central caller is
-configured yet: the reviewed reusable-workflow commit SHA and final input/output
-contract must arrive before adding the call or consuming signed output/evidence.
-Do not dispatch Build & Release for preparation; it still publishes releases.
+`.github/workflows/windows-signing.yml` is a separate manual, main-only canary.
+It builds the raw `shadow-cli.exe` without OIDC, uploads it as
+`windows-unsigned-<run-id>-<attempt>`, and passes the upload action's artifact ID
+and SHA-256 digest to the pinned central reusable workflow. This is deliberately
+separate from Build & Release: it does not create or replace a release, modify the
+4D component, or publish signing output as a release asset.
 
-**Paused prototype:** do not enable or dispatch this direct-login pilot. Integration
-must wait for the central reusable signing workflow contract. The setup below is
-preserved for review, not authorization to provision or activate it.
+The central service returns `windows-signed-<run-id>-<attempt>` with
+`original/shadow-cli.exe`, `signed/shadow-cli.exe`, and `evidence.json`. A
+nonpublishing verification job checks the returned artifact ID/digest, exact file
+layout, run/workflow provenance, original and signed hashes, and the central
+signature/timestamp evidence.
 
-`.github/workflows/sign-windows-pilot.yml` is a manual, **nonpublishing** pilot,
-not part of Build & Release. It does not rebuild, change releases, replace assets,
-or repackage the 4D component. Windows release builds remain unchanged and unsigned.
-Prepared workflow code is not evidence that an executable has been signed.
+**Do not dispatch this canary yet.** The central policy must first be published to
+and protected on its `main` branch, and its `windows-signing` environment and
+publisher verification values must be approved and configured. The central README
+at the reviewed workflow commit still documents an older workflow SHA than the
+one pinned here; resolve that trust-configuration mismatch before activation.
+No Azure or GitHub settings are configured by this workflow.
 
-The pilot signs a copy of the exact Windows executable from successful
-[build run 48463249360](https://github.com/miyako/shadow/actions/runs/48463249360):
-commit `9ca46c3f90b2fc4a4db82a49984cfd26b29a5086`, artifact ID `16361673194`.
-The workflow pins the artifact's digest, inner ZIP checksum and unsigned EXE
-checksum; it fails if the artifact expires or any identity/byte check fails.
-Do not substitute a mutable release download or rebuild that old commit. A future
-input requires a newly reviewed successful build and updated provenance pins.
-
-Before enabling or dispatching, an authorized administrator must:
-
-1. Create a **separate** Entra application and service principal for this pilot.
-   Do not reuse or alter Docling's principal, federation or role assignments.
-   Grant only **Artifact Signing Certificate Profile Signer** on the existing
-   `fourD-japan/fourD-public` certificate profile, not the subscription or account.
-   The exact scope is
-   `/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CodeSigning/codeSigningAccounts/fourD-japan/certificateProfiles/fourD-public`.
-   Application provisioning/federation requires an authorized app owner or Entra
-   application administrator; granting the role requires an administrator with
-   `Microsoft.Authorization/roleAssignments/write` at that scope.
-2. Add one exact federated credential to the new application, with issuer
-   `https://token.actions.githubusercontent.com`, audience
-   `api://AzureADTokenExchange`, and subject
-   `repo:miyako@1725068/shadow@1463546635:ref:refs/heads/main`.
-   GitHub's read-only OIDC configuration API confirms this repository uses immutable
-   subjects; the older `repo:miyako/shadow:ref:refs/heads/main` form will not match.
-   Do not change the repository's subject template, use wildcards, or add owner-wide trust.
-3. Review and protect `main` and its workflow changes before enabling this
-   credential. **This subject authorizes all OIDC-enabled workflows on this exact
-   repository's main branch, not just this workflow file.** The dispatch guard is
-   an additional check, not an Azure workflow-path restriction. Branch protection
-   was not enabled when this pilot was prepared. If that trust boundary is not
-   acceptable, leave the pilot disabled until the central reusable service can
-   enforce a reviewed workflow identity; do not broaden federation.
-4. Configure these repository **Actions variables**, not credential secrets:
-
-   | Variable | Value |
-   |----------|-------|
-   | `SHADOW_SIGNING_PILOT_TENANT_ID` | Azure tenant/directory UUID |
-   | `SHADOW_SIGNING_PILOT_CLIENT_ID` | New pilot application's client UUID |
-   | `SHADOW_SIGNING_PILOT_SUBSCRIPTION_ID` | Subscription UUID containing the profile |
-   | `SHADOW_SIGNING_PILOT_EXPECTED_SUBJECT` | Exact certificate Subject DN from the approved publisher/profile |
-   | `SHADOW_SIGNING_PILOT_ENABLED` | `true`, only after the preceding review and setup |
-
-5. After reviewing and landing this workflow, manually dispatch **Windows signing
-   pilot (no release)** on `main` only. Its exact workflow identity is
-   `miyako/shadow/.github/workflows/sign-windows-pilot.yml@refs/heads/main`;
-   no environment is used, so its subject retains the main-branch context.
-
-Signing uses Japan East (`https://jpe.codesigning.azure.net/`), SHA-256 and an
-RFC 3161 timestamp. Only the staged `shadow-cli.exe` is passed to the pinned
-Microsoft action; no source checkout, build, executable invocation or credential
-secret is needed. The job has read-only repository/artifact access plus OIDC.
-It requires Windows Authenticode `Valid`, the exact approved Subject, a timestamp
-certificate and successful `signtool verify /pa /all /v /tw` before uploading.
-
-A successful run produces a **new seven-day Actions artifact** named
-`shadow-cli-windows-x64-signed-pilot-<run-id>-<attempt>` containing a ZIP with
-the signed EXE, its new SHA-256, `provenance.json` linking the unsigned and signed
-bytes and both workflow/source commits, and `verification.txt`. Only that verified
-output demonstrates a real signed pilot. It is not a release or a signed component.
-Disable the pilot variable and remove its dedicated federation/role assignment
-after the pilot or when migrating to the central service; do not modify Docling.
+The earlier direct-login prototype
+`.github/workflows/sign-windows-pilot.yml` is retained but deprecated and paused.
+Do not enable or dispatch it; the central reusable workflow is the only intended
+signing path. Neither prepared workflow is evidence that an executable has been
+signed.
 
 ### Use as a 4D component
 
