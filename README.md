@@ -195,7 +195,7 @@ After those gates are satisfied, first dispatch and verify the nonpublishing
 `dry-run` enabled and review its signed artifacts. Only after both reviews should
 a normal **Build & Release** dispatch run with the intended tag and prerelease
 setting; it publishes after successful checks. The direct-login prototype
-`.github/workflows/sign-windows-pilot.yml` remains paused and must not be enabled
+was intentionally excluded from this integration branch and must not be enabled
 or dispatched. Prepared workflow code is not evidence that an executable has
 been signed.
 
