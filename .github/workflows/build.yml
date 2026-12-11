@@ -4,11 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. 0.1.0)"
-        required: true
+        description: "Release tag (required only when publish-release is enabled)"
+        required: false
         type: string
+        default: ""
       prerelease:
         description: "Mark as pre-release"
+        required: false
+        type: boolean
+        default: false
+      publish-release:
+        description: "Publish the verified artifacts as a GitHub Release"
         required: false
         type: boolean
         default: false
@@ -222,7 +228,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@889e43400be062e79587c46573eb161d1022b914
+    uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@028cdff436eed9bdd930d255b6127f078afef37f
     with:
       unsigned-artifact-id: ${{ needs.build-windows.outputs.artifact-id }}
       unsigned-artifact-digest: ${{ needs.build-windows.outputs.artifact-digest }}
@@ -375,11 +381,21 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   release:
     name: Create GitHub Release
+    if: ${{ inputs['publish-release'] }}
     needs: [build-macos, build-windows, sign-windows, package-component]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Require a release tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$RELEASE_TAG" ]; then
+            echo "::error::A release tag is required when publish-release is enabled."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - name: Download macOS artifact

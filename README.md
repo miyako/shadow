@@ -131,8 +131,9 @@ cargo build --release
 `.github/workflows/windows-signing.yml` is a separate manual, main-only pilot.
 It builds the raw `shadow-cli.exe` without OIDC, uploads it as
 `windows-unsigned-<run-id>-<attempt>`, and passes the upload action's artifact ID
-and SHA-256 digest to the pinned central reusable workflow. It does not create or
-replace a release.
+and SHA-256 digest to the pinned central reusable workflow at
+`028cdff436eed9bdd930d255b6127f078afef37f`. It does not create or replace a
+release.
 
 The central service returns `windows-signed-<run-id>-<attempt>` with
 `original/shadow-cli.exe`, `signed/shadow-cli.exe`, and `evidence.json`. A
@@ -150,27 +151,38 @@ profile EKU, and signer/timestamp roots before component assembly or release.
 Any missing or mismatched signing output fails the dependency chain, so the
 release job cannot run with an unsigned Windows binary.
 
-**Activation gates:** the central policy currently authorizes only the pilot
-workflow path. Before `Build & Release` can sign, the central policy needs a
-separate exact allowlist entry for
-`miyako/shadow/.github/workflows/build.yml@refs/heads/main`, manual
-`workflow_dispatch`, immutable repository/owner IDs, and only `shadow-cli.exe`.
-This is a central policy change, not a federation expansion.
-The central README reports that no Entra flexible FIC has been created; if
-confirmed, create one limited to the exact central reusable workflow SHA
-`889e43400be062e79587c46573eb161d1022b914`, Shadow's immutable repository/owner
-IDs, and the `windows-signing` environment subject. Do not add wildcards or trust
-direct workflows. The Shadow repository currently has no `windows-signing`
-environment; create it with required reviewers before any signing run. No
-environment secrets are required by the central workflow. The central policy
-already contains the publisher subject, profile EKU, and signer/timestamp root
-hashes; do not replace them with unverified values.
+`Build & Release` pins the same central workflow and packages only the verified
+`signed/shadow-cli.exe` into `shadow.zip` and `shadow-cli-windows-x64.zip`, with
+signing evidence and SHA-256. Its `publish-release` input defaults to `false`:
+that run builds, signs, verifies, and uploads the artifacts without publishing a
+GitHub Release. To publish, first review the canary, then run this workflow with
+`publish-release` disabled and inspect both packaged artifacts. Only after that
+nonpublishing integration run is approved should a separate dispatch enable
+`publish-release` and supply the intended tag and prerelease setting.
 
-The central README is stale: it says central `main` is unprotected and missing the
-policy, although GitHub reports protected `main` and the policy file is present;
-it also documents different workflow/policy SHAs. Reconcile those central
-instructions before activation, and confirm the exact Entra FIC state with the
-identity administrator.
+**Activation gates:** central follow-up
+[PR #2](https://github.com/miyako/4d-windows-signing/pull/2) is still open. It
+proposes retaining the exact canary caller and adding only
+`miyako/shadow/.github/workflows/build.yml@refs/heads/main`, for
+`workflow_dispatch`, immutable repository/owner IDs, and `shadow-cli.exe`.
+That policy entry is not active until reviewed and merged. The old central
+workflow SHA cannot authorize this additional caller; both Shadow workflows and
+the Entra FIC must pin
+`miyako/4d-windows-signing/.github/workflows/sign-windows.yml@028cdff436eed9bdd930d255b6127f078afef37f`.
+
+Confirm the flexible Entra FIC on the separate central signing identity before
+activation. If it needs to be created or updated, its claims must match exactly:
+
+```text
+claims['sub'] eq 'repo:miyako@1725068/shadow@1463546635:environment:windows-signing' and claims['repository_id'] eq '1463546635' and claims['repository_owner_id'] eq '1725068' and claims['job_workflow_ref'] eq 'miyako/4d-windows-signing/.github/workflows/sign-windows.yml@028cdff436eed9bdd930d255b6127f078afef37f'
+```
+
+Do not add wildcards, trust direct workflows, or change the unrelated Docling
+identity. Shadow's `windows-signing` environment was absent at the last check;
+create it with required reviewers before any signing run. No environment secrets
+are required. The central policy and evidence pin the approved publisher,
+certificate profile, and signer/timestamp roots; do not replace them with
+unverified values.
 
 The macOS notarization job also fails closed if any existing signing/notarization
 secret is absent. It uses `APPLE_DEVELOPER_ID_CERTIFICATE`,
@@ -180,12 +192,10 @@ identity from the imported certificate, then verifies, notarizes, and staples
 the binary before packaging.
 
 After those gates are satisfied, first dispatch and verify the nonpublishing
-**Windows signing canary** from `main`. Only after the signed artifact and
-evidence are reviewed should you open the
-[Build & Release workflow](https://github.com/miyako/shadow/actions/workflows/build.yml),
-select **Run workflow** on `main`, and provide the intended tag and prerelease
-setting. That workflow creates the GitHub Release; no release is published by the
-canary. The direct-login prototype
+**Windows signing canary** from `main`. Then run **Build & Release** once with
+`publish-release` disabled and review its signed artifacts. Only after both
+reviews should a separate dispatch enable `publish-release` and provide the
+intended tag and prerelease setting. The direct-login prototype
 `.github/workflows/sign-windows-pilot.yml` remains paused and must not be enabled
 or dispatched. Prepared workflow code is not evidence that an executable has
 been signed.
