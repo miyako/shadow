@@ -24,17 +24,35 @@ jobs:
     name: macOS Universal (signed + notarized)
     runs-on: macos-latest
     env:
-      # The Developer ID Application certificate identity (e.g. "Developer ID Application: Your Name (TEAMID)")
-      SIGN_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_NOTARIZATION_PASSWORD: ${{ secrets.APPLE_NOTARIZATION_APP_PASSWORD }}
+      APPLE_ID: ${{ secrets.NOTARYTOOL_APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.NOTARYTOOL_TEAM_ID }}
+      APPLE_NOTARIZATION_PASSWORD: ${{ secrets.NOTARYTOOL_PASSWORD }}
       # Base64-encoded .p12 certificate
-      MACOS_CERT_P12: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE }}
+      MACOS_CERT_P12: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE }}
       # Password for the .p12 certificate
-      MACOS_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
+      MACOS_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Require macOS signing and notarization credentials
+        run: |
+          python3 - <<'PY'
+          import os
+
+          required = (
+              "APPLE_ID",
+              "APPLE_TEAM_ID",
+              "APPLE_NOTARIZATION_PASSWORD",
+              "MACOS_CERT_P12",
+              "MACOS_CERT_PASSWORD",
+          )
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              raise SystemExit(
+                  "Missing required macOS signing/notarization secrets: "
+                  + ", ".join(missing)
+              )
+          PY
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -61,12 +79,16 @@ jobs:
       # ── Import the Developer ID certificate into a temporary keychain ──────
       - name: Import code-signing certificate
         env:
-          P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE }}
-          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
+          P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
         run: |
           if [ -z "$P12_BASE64" ]; then
-            echo "::warning::APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE secret is not set; skipping signing."
-            exit 0
+            echo "::error::APPLE_DEVELOPER_ID_CERTIFICATE is required."
+            exit 1
+          fi
+          if [ -z "$P12_PASSWORD" ]; then
+            echo "::error::APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD is required."
+            exit 1
           fi
 
           KEYCHAIN_PATH="$RUNNER_TEMP/signing.keychain-db"
@@ -87,14 +109,25 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN_PATH" "$(security list-keychains -d user | tr -d '"')"
 
           # Persist the identity for later steps
+          IDENTITIES="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH")"
+          IDENTITY_COUNT="$(printf '%s\n' "$IDENTITIES" | grep -c 'Developer ID Application:' || true)"
+          if [ "$IDENTITY_COUNT" -ne 1 ]; then
+            echo "::error::Expected exactly one Developer ID Application identity in the imported certificate."
+            exit 1
+          fi
+          SIGN_IDENTITY="$(printf '%s\n' "$IDENTITIES" | sed -n 's/.*"\(Developer ID Application:.*\)".*/\1/p')"
+          if [ -z "$SIGN_IDENTITY" ]; then
+            echo "::error::Could not determine the Developer ID Application identity."
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
           echo "SIGN_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
           echo "SIGN_KEYCHAIN_PASSWORD=$KEYCHAIN_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Code-sign the universal binary
-        if: env.SIGN_IDENTITY != ''
         run: |
           # Unlock the keychain for codesign
-          security unlock-keychain -p "$SIGN_KEYCHAIN_PASSWORD" "$SIGN_KEYCHAIN" 2>/dev/null || true
+          security unlock-keychain -p "$SIGN_KEYCHAIN_PASSWORD" "$SIGN_KEYCHAIN"
 
           # Sign with hardened runtime, timestamp, and runtime options required for notarization
           codesign --force --options runtime --timestamp \
@@ -106,18 +139,8 @@ jobs:
           codesign --verify --strict --verbose=2 target/universal/shadow-cli
           echo "✓ Code-signing succeeded"
 
-      - name: Skip signing (no certificate configured)
-        if: env.SIGN_IDENTITY == ''
-        run: |
-          echo "::warning::No signing identity configured. Binary will be unsigned."
-          echo "Set these repository secrets to enable signing:"
-          echo "  APPLE_DEVELOPER_ID_APPLICATION_CERTIFICATE  (base64 .p12)"
-          echo "  APPLE_DEVELOPER_ID_APPLICATION_PASSWORD     (.p12 password)"
-          echo "  MACOS_SIGNING_IDENTITY                      (e.g. 'Developer ID Application: ...')"
-
       # ── Notarize via Apple's notarytool, then staple the ticket ────────────
       - name: Notarize the binary
-        if: env.SIGN_IDENTITY != '' && env.APPLE_ID != ''
         run: |
           set -euo pipefail
 
@@ -132,7 +155,6 @@ jobs:
           echo "✓ Notarization succeeded"
 
       - name: Staple the notarization ticket
-        if: env.SIGN_IDENTITY != '' && env.APPLE_ID != ''
         run: |
           xcrun stapler staple target/universal/shadow-cli
           xcrun stapler validate target/universal/shadow-cli
@@ -160,8 +182,8 @@ jobs:
       - name: Clean up keychain
         if: always()
         run: |
-          if [ -n "${{ env.SIGN_KEYCHAIN }}" ]; then
-            security delete-keychain "${{ env.SIGN_KEYCHAIN }}" 2>/dev/null || true
+          if [ -n "$SIGN_KEYCHAIN" ]; then
+            security delete-keychain "$SIGN_KEYCHAIN" 2>/dev/null || true
           fi
 
   # ───────────────────────────────────────────────────────────────────────────
@@ -170,6 +192,9 @@ jobs:
   build-windows:
     name: Windows x64
     runs-on: windows-latest
+    outputs:
+      artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+      artifact-digest: ${{ steps.unsigned.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -180,31 +205,43 @@ jobs:
         working-directory: cli
         run: cargo build --release
 
-      - name: Generate SHA256
-        shell: pwsh
-        run: |
-          $hash = (Get-FileHash cli/target/release/shadow-cli.exe -Algorithm SHA256).Hash
-          $hash.ToLower() | Out-File -Encoding ascii cli/target/release/shadow-cli.exe.sha256
-          Get-Content cli/target/release/shadow-cli.exe.sha256
-
-      - name: Zip Windows binary
-        shell: pwsh
-        run: |
-          Compress-Archive -Path cli/target/release/shadow-cli.exe,cli/target/release/shadow-cli.exe.sha256 -DestinationPath shadow-cli-windows-x64.zip
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload raw unsigned Windows executable
+        id: unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: shadow-cli-windows-x64
-          path: shadow-cli-windows-x64.zip
+          name: windows-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: cli/target/release/shadow-cli.exe
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign-windows:
+    name: Sign Windows executable (central service)
+    needs: build-windows
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@889e43400be062e79587c46573eb161d1022b914
+    with:
+      unsigned-artifact-id: ${{ needs.build-windows.outputs.artifact-id }}
+      unsigned-artifact-digest: ${{ needs.build-windows.outputs.artifact-digest }}
 
   # ───────────────────────────────────────────────────────────────────────────
   # Component: assemble binaries into the 4D component and package as shadow.zip
   # ───────────────────────────────────────────────────────────────────────────
   package-component:
     name: Package 4D Component (shadow.zip)
-    needs: [build-macos, build-windows]
+    needs: [build-macos, build-windows, sign-windows]
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SIGNED_ARTIFACT_ID: ${{ needs.sign-windows.outputs.signed-artifact-id }}
+      SIGNED_ARTIFACT_DIGEST: ${{ needs.sign-windows.outputs.signed-artifact-digest }}
+      UNSIGNED_ARTIFACT_ID: ${{ needs.build-windows.outputs.artifact-id }}
+      UNSIGNED_ARTIFACT_DIGEST: ${{ needs.build-windows.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -214,11 +251,16 @@ jobs:
           name: shadow-cli-macos-universal
           path: artifacts/macos
 
-      - name: Download Windows artifact
-        uses: actions/download-artifact@v4
+      - name: Download central signed Windows artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: shadow-cli-windows-x64
-          path: artifacts/windows
+          artifact-ids: ${{ needs.sign-windows.outputs.signed-artifact-id }}
+          path: artifacts/windows-signed
+
+      - name: Verify central signing artifact and evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_signed_windows_artifact.py artifacts/windows-signed
 
       - name: Unzip macOS binary
         run: |
@@ -228,12 +270,20 @@ jobs:
           chmod +x ../../cli/target/universal/shadow-cli
           ls -la ../../cli/target/universal/
 
-      - name: Unzip Windows binary
+      - name: Stage verified signed Windows executable
         run: |
           mkdir -p cli/target/release
-          cd artifacts/windows
-          unzip shadow-cli-windows-x64.zip -d ../../cli/target/release/
-          ls -la ../../cli/target/release/
+          mkdir -p component/shadow/Resources/bin/Windows
+          cp artifacts/windows-signed/signed/shadow-cli.exe cli/target/release/shadow-cli.exe
+          cp artifacts/windows-signed/evidence.json component/shadow/Resources/bin/Windows/shadow-cli.exe.signing-evidence.json
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+
+          executable = Path("cli/target/release/shadow-cli.exe")
+          digest = hashlib.sha256(executable.read_bytes()).hexdigest()
+          Path(str(executable) + ".sha256").write_text(digest + "\n", encoding="ascii")
+          PY
 
       - name: Assemble binaries into component
         run: python3 scripts/ci_config.py assemble
@@ -241,25 +291,78 @@ jobs:
       - name: Verify assembled resources
         run: python3 scripts/ci_config.py verify
 
+      - name: Create signed Windows distribution archive
+        run: |
+          mkdir -p dist/windows
+          cp cli/target/release/shadow-cli.exe dist/windows/shadow-cli.exe
+          cp cli/target/release/shadow-cli.exe.sha256 dist/windows/shadow-cli.exe.sha256
+          cp artifacts/windows-signed/evidence.json dist/windows/shadow-cli.exe.signing-evidence.json
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          archive = Path("dist/shadow-cli-windows-x64.zip")
+          with ZipFile(archive, "w", ZIP_DEFLATED) as output:
+              for name in (
+                  "shadow-cli.exe",
+                  "shadow-cli.exe.sha256",
+                  "shadow-cli.exe.signing-evidence.json",
+              ):
+                  output.write(Path("dist/windows") / name, arcname=name)
+          PY
+
       - name: Package shadow.zip
         run: python3 scripts/package_component.py --output dist/shadow.zip
 
       - name: Verify shadow.zip contents
         run: |
-          python3 -c "
-          import zipfile, json
-          with zipfile.ZipFile('dist/shadow.zip') as zf:
-            names = zf.namelist()
-            print('Archive contents:')
-            for n in sorted(names):
-              print(f'  {n} ({zf.getinfo(n).file_size} bytes)')
-            assert all(n.startswith('shadow.4dbase/') for n in names), 'Everything must be inside shadow.4dbase/'
-            assert 'manifest.json' not in names and 'shadow.4dbase/manifest.json' not in names, 'manifest.json must not be present'
-            assert 'shadow.4dbase/Project/shadow.4DProject' in names, 'Missing shadow.4DProject'
-            assert 'shadow.4dbase/Project/Sources/Classes/Generator.4dm' in names, 'Missing Generator.4dm'
-            assert any('shadow-cli' in n for n in names), 'Missing CLI binary'
-            print('All checks passed')
-          "
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          component = Path("dist/shadow.zip")
+          windows_zip = Path("dist/shadow-cli-windows-x64.zip")
+          evidence_path = Path("artifacts/windows-signed/evidence.json")
+          with ZipFile(component) as archive:
+              names = set(archive.namelist())
+              assert all(name.startswith("shadow.4dbase/") for name in names), "Everything must be inside shadow.4dbase/"
+              assert "shadow.4dbase/manifest.json" not in names, "manifest.json must not be present"
+              assert "shadow.4dbase/Project/shadow.4DProject" in names, "Missing shadow.4DProject"
+              assert "shadow.4dbase/Project/Sources/Classes/Generator.4dm" in names, "Missing Generator.4dm"
+              binary_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe"
+              manifest_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe.manifest.json"
+              evidence_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe.signing-evidence.json"
+              assert {binary_name, manifest_name, evidence_name} <= names, "Missing signed Windows binary, manifest or evidence"
+              binary = archive.read(binary_name)
+              manifest = json.loads(archive.read(manifest_name))
+              component_evidence = archive.read(evidence_name)
+              assert manifest["sha256"] == hashlib.sha256(binary).hexdigest(), "Component binary manifest mismatch"
+              assert component_evidence == evidence_path.read_bytes(), "Component signing evidence mismatch"
+              evidence = json.loads(component_evidence)
+              assert evidence["files"][0]["signed_sha256"] == manifest["sha256"], "Component binary is not the evidenced signed executable"
+
+          with ZipFile(windows_zip) as archive:
+              assert set(archive.namelist()) == {
+                  "shadow-cli.exe",
+                  "shadow-cli.exe.sha256",
+                  "shadow-cli.exe.signing-evidence.json",
+              }, "Windows distribution archive has unexpected contents"
+              binary = archive.read("shadow-cli.exe")
+              checksum = archive.read("shadow-cli.exe.sha256").decode("ascii").strip()
+              assert checksum == hashlib.sha256(binary).hexdigest(), "Windows distribution checksum mismatch"
+              assert archive.read("shadow-cli.exe.signing-evidence.json") == evidence_path.read_bytes(), "Windows archive signing evidence mismatch"
+              assert json.loads(archive.read("shadow-cli.exe.signing-evidence.json"))["files"][0]["signed_sha256"] == checksum, "Windows archive binary is not the evidenced signed executable"
+          print("Verified signed Windows executable, evidence and component manifest")
+          PY
+
+      - name: Upload signed Windows distribution archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shadow-cli-windows-x64
+          path: dist/shadow-cli-windows-x64.zip
+          if-no-files-found: error
 
       - name: Upload component artifact
         uses: actions/upload-artifact@v4
@@ -272,7 +375,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   release:
     name: Create GitHub Release
-    needs: [build-macos, build-windows, package-component]
+    needs: [build-macos, build-windows, sign-windows, package-component]
     runs-on: ubuntu-latest
     permissions:
       contents: write
