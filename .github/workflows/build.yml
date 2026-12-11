@@ -4,17 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (required only when publish-release is enabled)"
-        required: false
+        description: "Release tag (e.g. 0.1.0)"
+        required: true
         type: string
-        default: ""
       prerelease:
         description: "Mark as pre-release"
         required: false
         type: boolean
         default: false
-      publish-release:
-        description: "Publish the verified artifacts as a GitHub Release"
+      dry-run:
+        description: "Build and verify artifacts without publishing a GitHub Release"
         required: false
         type: boolean
         default: false
@@ -381,7 +380,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   release:
     name: Create GitHub Release
-    if: ${{ inputs['publish-release'] }}
+    if: ${{ !inputs['dry-run'] }}
     needs: [build-macos, build-windows, sign-windows, package-component]
     runs-on: ubuntu-latest
     permissions:
@@ -392,7 +391,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           if [ -z "$RELEASE_TAG" ]; then
-            echo "::error::A release tag is required when publish-release is enabled."
+            echo "::error::A release tag is required."
             exit 1
           fi
 

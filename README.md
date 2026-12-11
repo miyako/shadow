@@ -151,14 +151,13 @@ profile EKU, and signer/timestamp roots before component assembly or release.
 Any missing or mismatched signing output fails the dependency chain, so the
 release job cannot run with an unsigned Windows binary.
 
-`Build & Release` pins the same central workflow and packages only the verified
-`signed/shadow-cli.exe` into `shadow.zip` and `shadow-cli-windows-x64.zip`, with
-signing evidence and SHA-256. Its `publish-release` input defaults to `false`:
-that run builds, signs, verifies, and uploads the artifacts without publishing a
-GitHub Release. To publish, first review the canary, then run this workflow with
-`publish-release` disabled and inspect both packaged artifacts. Only after that
-nonpublishing integration run is approved should a separate dispatch enable
-`publish-release` and supply the intended tag and prerelease setting.
+The normal dispatch still requires a tag and publishes a GitHub Release after
+successful checks. The optional `dry-run` input defaults to `false`; enable it to
+build, sign, verify, and upload the workflow artifacts without publishing. To
+verify the release integration safely, first review the canary, then dispatch
+with `dry-run` enabled and inspect both packaged artifacts. Once approved, use a
+normal dispatch with `dry-run` disabled, the intended tag, and prerelease setting
+to publish.
 
 **Activation gates:** central follow-up
 [PR #2](https://github.com/miyako/4d-windows-signing/pull/2) is still open. It
@@ -192,10 +191,10 @@ identity from the imported certificate, then verifies, notarizes, and staples
 the binary before packaging.
 
 After those gates are satisfied, first dispatch and verify the nonpublishing
-**Windows signing canary** from `main`. Then run **Build & Release** once with
-`publish-release` disabled and review its signed artifacts. Only after both
-reviews should a separate dispatch enable `publish-release` and provide the
-intended tag and prerelease setting. The direct-login prototype
+**Windows signing canary** from `main`. Then run **Build & Release** with
+`dry-run` enabled and review its signed artifacts. Only after both reviews should
+a normal **Build & Release** dispatch run with the intended tag and prerelease
+setting; it publishes after successful checks. The direct-login prototype
 `.github/workflows/sign-windows-pilot.yml` remains paused and must not be enabled
 or dispatched. Prepared workflow code is not evidence that an executable has
 been signed.
