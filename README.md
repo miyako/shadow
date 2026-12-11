@@ -139,8 +139,7 @@ The central service returns `windows-signed-<run-id>-<attempt>` with
 `original/shadow-cli.exe`, `signed/shadow-cli.exe`, and `evidence.json`. A
 nonpublishing verification job checks the returned artifact ID/digest, exact file
 layout, run/workflow provenance, original and signed hashes, and the centrally
-verified publisher, certificate profile, and timestamp evidence. Run this pilot
-and inspect its signed artifact before any release dispatch.
+verified publisher, certificate profile, and timestamp evidence.
 
 `Build & Release` also calls the same central workflow after building its raw
 Windows executable. It packages only the verified `signed/shadow-cli.exe` into
@@ -153,35 +152,26 @@ release job cannot run with an unsigned Windows binary.
 
 The normal dispatch still requires a tag and publishes a GitHub Release after
 successful checks. The optional `dry-run` input defaults to `false`; enable it to
-build, sign, verify, and upload the workflow artifacts without publishing. To
-verify the release integration safely, first review the canary, then dispatch
-with `dry-run` enabled and inspect both packaged artifacts. Once approved, use a
-normal dispatch with `dry-run` disabled, the intended tag, and prerelease setting
-to publish.
+build, sign, verify, and upload the workflow artifacts without publishing.
 
-**Activation gates:** central follow-up
-[PR #2](https://github.com/miyako/4d-windows-signing/pull/2) is still open. It
-proposes retaining the exact canary caller and adding only
+The central policy authorizes the canary caller and
 `miyako/shadow/.github/workflows/build.yml@refs/heads/main`, for
 `workflow_dispatch`, immutable repository/owner IDs, and `shadow-cli.exe`.
-That policy entry is not active until reviewed and merged. The old central
-workflow SHA cannot authorize this additional caller; both Shadow workflows and
-the Entra FIC must pin
+Both Shadow workflows and the Entra FIC must pin
 `miyako/4d-windows-signing/.github/workflows/sign-windows.yml@028cdff436eed9bdd930d255b6127f078afef37f`.
 
-Confirm the flexible Entra FIC on the separate central signing identity before
-activation. If it needs to be created or updated, its claims must match exactly:
+The pinned central workflow uses the `windows-signing` environment for its OIDC
+subject. Shadow's existing environment has no protection rules or required
+reviewers, and needs no secrets. The one-time flexible Entra FIC on the separate
+central signing identity must match exactly:
 
 ```text
 claims['sub'] eq 'repo:miyako@1725068/shadow@1463546635:environment:windows-signing' and claims['repository_id'] eq '1463546635' and claims['repository_owner_id'] eq '1725068' and claims['job_workflow_ref'] eq 'miyako/4d-windows-signing/.github/workflows/sign-windows.yml@028cdff436eed9bdd930d255b6127f078afef37f'
 ```
 
 Do not add wildcards, trust direct workflows, or change the unrelated Docling
-identity. Shadow's `windows-signing` environment was absent at the last check;
-create it with required reviewers before any signing run. No environment secrets
-are required. The central policy and evidence pin the approved publisher,
-certificate profile, and signer/timestamp roots; do not replace them with
-unverified values.
+identity. The central policy and evidence pin the approved publisher,
+certificate profile, and signer/timestamp roots.
 
 The macOS notarization job also fails closed if any existing signing/notarization
 secret is absent. It uses `APPLE_DEVELOPER_ID_CERTIFICATE`,
@@ -190,14 +180,9 @@ secret is absent. It uses `APPLE_DEVELOPER_ID_CERTIFICATE`,
 identity from the imported certificate, then verifies, notarizes, and staples
 the binary before packaging.
 
-After those gates are satisfied, first dispatch and verify the nonpublishing
-**Windows signing canary** from `main`. Then run **Build & Release** with
-`dry-run` enabled and review its signed artifacts. Only after both reviews should
-a normal **Build & Release** dispatch run with the intended tag and prerelease
-setting; it publishes after successful checks. The direct-login prototype
-was intentionally excluded from this integration branch and must not be enabled
-or dispatched. Prepared workflow code is not evidence that an executable has
-been signed.
+The direct-login prototype is not part of this integration and must not be
+enabled or dispatched. Prepared workflow code is not evidence that an executable
+has been signed.
 
 ### Use as a 4D component
 
