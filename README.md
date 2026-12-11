@@ -126,6 +126,60 @@ cargo build --release
 # binary at cli/target/release/shadow-cli
 ```
 
+### Windows signing canary (maintainers)
+
+`.github/workflows/windows-signing.yml` is a separate manual, main-only pilot.
+It builds the raw `shadow-cli.exe` without OIDC, uploads it as
+`windows-unsigned-<run-id>-<attempt>`, and passes the upload action's artifact ID
+and SHA-256 digest to the pinned central reusable workflow at
+`845f6be0e752fafe56e6e869b361bfc028e52ace`. It does not create or replace a
+release.
+
+The central service returns `windows-signed-<run-id>-<attempt>` with
+`original/shadow-cli.exe`, `signed/shadow-cli.exe`, and `evidence.json`. A
+nonpublishing verification job checks the returned artifact ID/digest, exact file
+layout, run/workflow provenance, original and signed hashes, and the centrally
+verified publisher, certificate profile, and timestamp evidence.
+
+`Build & Release` also calls the same central workflow after building its raw
+Windows executable. It packages only the verified `signed/shadow-cli.exe` into
+both `shadow.zip` and `shadow-cli-windows-x64.zip`, alongside the signing evidence
+and SHA-256. A metadata/evidence verifier checks the central artifact ID and
+digest, exact caller/run/policy, preserved unsigned hash, signed hash, publisher,
+profile EKU, and signer/timestamp roots before component assembly or release.
+Any missing or mismatched signing output fails the dependency chain, so the
+release job cannot run with an unsigned Windows binary.
+
+The normal dispatch still requires a tag and publishes a GitHub Release after
+successful checks. The optional `dry-run` input defaults to `false`; enable it to
+build, sign, verify, and upload the workflow artifacts without publishing.
+
+The proposed central policy authorizes the canary caller and
+`miyako/shadow/.github/workflows/build.yml@refs/heads/main`, for
+`workflow_dispatch`, immutable repository/owner IDs, and `shadow-cli.exe`.
+Both Shadow workflows and the Entra FIC must pin
+`miyako/4d-windows-signing/.github/workflows/sign-windows.yml@845f6be0e752fafe56e6e869b361bfc028e52ace`.
+
+The central workflow requires no GitHub environment or per-run approval. Before
+signing, the proposed central policy must be merged and the one-time Entra FIC
+must match the exact main-branch subject, immutable repository and owner IDs,
+and pinned reusable-workflow SHA.
+
+Do not add wildcards, trust direct workflows, or change the unrelated Docling
+identity. The central policy and evidence pin the approved publisher,
+certificate profile, and signer/timestamp roots.
+
+The macOS notarization job also fails closed if any existing signing/notarization
+secret is absent. It uses `APPLE_DEVELOPER_ID_CERTIFICATE`,
+`APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD`, `NOTARYTOOL_APPLE_ID`,
+`NOTARYTOOL_TEAM_ID`, and `NOTARYTOOL_PASSWORD`, derives the Developer ID
+identity from the imported certificate, then verifies, notarizes, and staples
+the binary before packaging.
+
+The direct-login prototype is not part of this integration and must not be
+enabled or dispatched. Prepared workflow code is not evidence that an executable
+has been signed.
+
 ### Use as a 4D component
 
 `component/shadow/` is a real 4D component that wraps `shadow-cli`: the host
