@@ -15,7 +15,7 @@ OWNER_ID = "1725068"
 CALLER_WORKFLOW = "miyako/shadow/.github/workflows/build.yml@refs/heads/main"
 CENTRAL_WORKFLOW = (
     "miyako/4d-windows-signing/.github/workflows/sign-windows.yml"
-    "@d0d26de2bcf2d656f98fb0750bbdf5e972daec86"
+    "@845f6be0e752fafe56e6e869b361bfc028e52ace"
 )
 CENTRAL_POLICY = "miyako/4d-windows-signing@refs/heads/main"
 PUBLISHER_SUBJECT = (
