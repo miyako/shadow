@@ -132,7 +132,7 @@ cargo build --release
 It builds the raw `shadow-cli.exe` without OIDC, uploads it as
 `windows-unsigned-<run-id>-<attempt>`, and passes the upload action's artifact ID
 and SHA-256 digest to the pinned central reusable workflow at
-`028cdff436eed9bdd930d255b6127f078afef37f`. It does not create or replace a
+`d0d26de2bcf2d656f98fb0750bbdf5e972daec86`. It does not create or replace a
 release.
 
 The central service returns `windows-signed-<run-id>-<attempt>` with
@@ -154,15 +154,16 @@ The normal dispatch still requires a tag and publishes a GitHub Release after
 successful checks. The optional `dry-run` input defaults to `false`; enable it to
 build, sign, verify, and upload the workflow artifacts without publishing.
 
-The central policy authorizes the canary caller and
+The proposed central policy authorizes the canary caller and
 `miyako/shadow/.github/workflows/build.yml@refs/heads/main`, for
 `workflow_dispatch`, immutable repository/owner IDs, and `shadow-cli.exe`.
 Both Shadow workflows and the Entra FIC must pin
-`miyako/4d-windows-signing/.github/workflows/sign-windows.yml@028cdff436eed9bdd930d255b6127f078afef37f`.
+`miyako/4d-windows-signing/.github/workflows/sign-windows.yml@d0d26de2bcf2d656f98fb0750bbdf5e972daec86`.
 
-An environment-free central workflow and matching policy are being prepared.
-Do not dispatch signing until the caller pin and exact identity configuration
-have been updated.
+The central workflow requires no GitHub environment or per-run approval. Before
+signing, the proposed central policy must be merged and the one-time Entra FIC
+must match the exact main-branch subject, immutable repository and owner IDs,
+and pinned reusable-workflow SHA.
 
 Do not add wildcards, trust direct workflows, or change the unrelated Docling
 identity. The central policy and evidence pin the approved publisher,
