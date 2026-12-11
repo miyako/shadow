@@ -170,6 +170,9 @@ jobs:
   build-windows:
     name: Windows x64
     runs-on: windows-latest
+    outputs:
+      unsigned-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      unsigned-archive-sha256: ${{ steps.archive-hash.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -192,11 +195,21 @@ jobs:
         run: |
           Compress-Archive -Path cli/target/release/shadow-cli.exe,cli/target/release/shadow-cli.exe.sha256 -DestinationPath shadow-cli-windows-x64.zip
 
+      - name: Hash unsigned Windows archive
+        id: archive-hash
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $hash = (Get-FileHash shadow-cli-windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: shadow-cli-windows-x64
           path: shadow-cli-windows-x64.zip
+          if-no-files-found: error
 
   # ───────────────────────────────────────────────────────────────────────────
   # Component: assemble binaries into the 4D component and package as shadow.zip
