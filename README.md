@@ -160,14 +160,9 @@ The central policy authorizes the canary caller and
 Both Shadow workflows and the Entra FIC must pin
 `miyako/4d-windows-signing/.github/workflows/sign-windows.yml@028cdff436eed9bdd930d255b6127f078afef37f`.
 
-The pinned central workflow uses the `windows-signing` environment for its OIDC
-subject. Shadow's existing environment has no protection rules or required
-reviewers, and needs no secrets. The one-time flexible Entra FIC on the separate
-central signing identity must match exactly:
-
-```text
-claims['sub'] eq 'repo:miyako@1725068/shadow@1463546635:environment:windows-signing' and claims['repository_id'] eq '1463546635' and claims['repository_owner_id'] eq '1725068' and claims['job_workflow_ref'] eq 'miyako/4d-windows-signing/.github/workflows/sign-windows.yml@028cdff436eed9bdd930d255b6127f078afef37f'
-```
+An environment-free central workflow and matching policy are being prepared.
+Do not dispatch signing until the caller pin and exact identity configuration
+have been updated.
 
 Do not add wildcards, trust direct workflows, or change the unrelated Docling
 identity. The central policy and evidence pin the approved publisher,
