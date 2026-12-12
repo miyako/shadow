@@ -133,6 +133,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.sign.outputs.signed-artifact-id }}
           path: signed-artifact
+          merge-multiple: true
 
       - name: Verify artifact layout, evidence, and file hashes
         env:
