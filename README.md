@@ -173,8 +173,10 @@ The macOS notarization job also fails closed if any existing signing/notarizatio
 secret is absent. It uses `APPLE_DEVELOPER_ID_CERTIFICATE`,
 `APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD`, `NOTARYTOOL_APPLE_ID`,
 `NOTARYTOOL_TEAM_ID`, and `NOTARYTOOL_PASSWORD`, derives the Developer ID
-identity from the imported certificate, then verifies, notarizes, and staples
-the binary before packaging.
+identity from the imported certificate, verifies the signature, and submits the
+distribution ZIP for notarization. The component includes the same binary.
+Apple does not support stapling tickets to ZIPs or standalone executables;
+Gatekeeper retrieves the executable's ticket online.
 
 The direct-login prototype is not part of this integration and must not be
 enabled or dispatched. Prepared workflow code is not evidence that an executable
