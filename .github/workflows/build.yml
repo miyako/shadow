@@ -23,7 +23,7 @@ env:
 
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
-  # macOS: build universal binary, code-sign with Developer ID, notarize, staple
+  # macOS: build universal binary, code-sign with Developer ID, notarize
   # ───────────────────────────────────────────────────────────────────────────
   build-macos:
     name: macOS Universal (signed + notarized)
@@ -144,38 +144,39 @@ jobs:
           codesign --verify --strict --verbose=2 target/universal/shadow-cli
           echo "✓ Code-signing succeeded"
 
-      # ── Notarize via Apple's notarytool, then staple the ticket ────────────
-      - name: Notarize the binary
+      # ── Package the signed binary for notarization and distribution ────────
+      - name: Package universal binary
+        run: |
+          cd target/universal
+          shasum -a 256 shadow-cli > shadow-cli.sha256
+          zip shadow-cli-macos-universal.zip shadow-cli shadow-cli.sha256
+          unzip -p shadow-cli-macos-universal.zip shadow-cli | cmp - shadow-cli
+          shasum -a 256 -c shadow-cli.sha256
+
+      - name: Notarize the distribution archive
         run: |
           set -euo pipefail
 
-          # Submit the binary to Apple's notary service
-          xcrun notarytool submit target/universal/shadow-cli \
+          xcrun notarytool submit target/universal/shadow-cli-macos-universal.zip \
             --apple-id "$APPLE_ID" \
             --team-id "$APPLE_TEAM_ID" \
             --password "$APPLE_NOTARIZATION_PASSWORD" \
             --wait \
-            --timeout 30m
+            --timeout 30m \
+            --output-format json > "$RUNNER_TEMP/notarization-result.json"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
 
-          echo "✓ Notarization succeeded"
+          result = json.loads((Path(os.environ["RUNNER_TEMP"]) / "notarization-result.json").read_text())
+          print(f"Notarization status: {result.get('status')}; submission: {result.get('id')}")
+          if result.get("status") != "Accepted":
+              raise SystemExit("Apple did not accept the notarization submission")
+          PY
 
-      - name: Staple the notarization ticket
-        run: |
-          xcrun stapler staple target/universal/shadow-cli
-          xcrun stapler validate target/universal/shadow-cli
-          echo "✓ Stapling succeeded"
-
-      # ── Package ────────────────────────────────────────────────────────────
-      - name: Generate SHA256
-        run: |
-          cd target/universal
-          shasum -a 256 shadow-cli > shadow-cli.sha256
-          cat shadow-cli.sha256
-
-      - name: Zip universal binary
-        run: |
-          cd target/universal
-          zip shadow-cli-macos-universal.zip shadow-cli shadow-cli.sha256
+      # ZIPs and standalone binaries cannot be stapled; Gatekeeper retrieves
+      # the standalone binary's ticket online.
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -337,6 +338,9 @@ jobs:
               assert "shadow.4dbase/manifest.json" not in names, "manifest.json must not be present"
               assert "shadow.4dbase/Project/shadow.4DProject" in names, "Missing shadow.4DProject"
               assert "shadow.4dbase/Project/Sources/Classes/Generator.4dm" in names, "Missing Generator.4dm"
+              mac_binary = archive.read("shadow.4dbase/Resources/bin/macOS/shadow-cli")
+              with ZipFile("artifacts/macos/shadow-cli-macos-universal.zip") as mac_archive:
+                  assert mac_binary == mac_archive.read("shadow-cli"), "Component macOS binary differs from notarized archive"
               binary_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe"
               manifest_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe.manifest.json"
               evidence_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe.signing-evidence.json"
