@@ -57,7 +57,10 @@ class VerifySignedWindowsArtifactTests(unittest.TestCase):
                 "repository_id": signing.REPOSITORY_ID,
                 "owner_id": signing.OWNER_ID,
                 "workflow_ref": signing.CALLER_WORKFLOW,
-                "service_workflow_ref": signing.CENTRAL_WORKFLOW,
+                "service_workflow_ref": (
+                    "miyako/4d-windows-signing/.github/workflows/sign-windows.yml@"
+                    "64b109de5473650452815bffe045dc2006abfaf4"
+                ),
                 "ref": "refs/heads/main",
                 "event": "workflow_dispatch",
                 "commit": self.commit,
@@ -135,7 +138,7 @@ class VerifySignedWindowsArtifactTests(unittest.TestCase):
     def test_rejects_wrong_reusable_workflow_sha(self):
         self.evidence["source"]["service_workflow_ref"] = (
             "miyako/4d-windows-signing/.github/workflows/sign-windows.yml@"
-            "d0d26de2bcf2d656f98fb0750bbdf5e972daec86"
+            "845f6be0e752fafe56e6e869b361bfc028e52ace"
         )
         (self.root / "evidence.json").write_text(json.dumps(self.evidence), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "caller, run, policy or unsigned artifact"):
