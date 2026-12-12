@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -11,6 +12,28 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from scripts import verify_signed_windows_artifact as signing  # noqa: E402
+
+
+class SignedArtifactDownloadTests(unittest.TestCase):
+    def test_id_based_downloads_extract_directly_into_verified_paths(self):
+        downloads = (
+            (".github/workflows/windows-signing.yml", "Download the exact signed artifact",
+             "needs.sign.outputs.signed-artifact-id", "signed-artifact"),
+            (".github/workflows/build.yml", "Download central signed Windows artifact",
+             "needs.sign-windows.outputs.signed-artifact-id", "artifacts/windows-signed"),
+        )
+        for workflow, name, artifact_id, path in downloads:
+            with self.subTest(workflow=workflow):
+                contents = (REPO_ROOT / workflow).read_text(encoding="utf-8")
+                step = re.search(
+                    rf"(?m)^      - name: {re.escape(name)}\n"
+                    r"((?:        .*\n|\n)*)",
+                    contents,
+                )
+                self.assertIsNotNone(step, f"Missing download step in {workflow}")
+                self.assertIn(f"artifact-ids: ${{{{ {artifact_id} }}}}", step.group(1))
+                self.assertIn(f"path: {path}\n", step.group(1))
+                self.assertIn("merge-multiple: true\n", step.group(1))
 
 
 def make_pe(marker):
