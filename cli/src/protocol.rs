@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
 pub const PROTOCOL_VERSION: u32 = 1;
-pub const CLI_VERSION: &str = "0.3.3";
+pub const CLI_VERSION: &str = "0.4.0";
 
 /// Success response for `--version`
 #[derive(Debug, Serialize)]
@@ -170,7 +170,7 @@ mod tests {
         let v = version_response();
         let json = serde_json::to_string(&v).unwrap();
         assert!(json.contains("\"protocol\":1"));
-        assert!(json.contains("\"version\":\"0.3.3\""));
+        assert!(json.contains("\"version\":\"0.4.0\""));
     }
 
     #[test]

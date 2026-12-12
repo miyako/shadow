@@ -1,6 +1,6 @@
 {
   "name": "shadow",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Image shadow generator — Rust CLI wrapped as a 4D component",
   "license": "MIT",
   "repository": {
