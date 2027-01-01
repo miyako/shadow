@@ -150,9 +150,13 @@ profile EKU, and signer/timestamp roots before component assembly or release.
 Any missing or mismatched signing output fails the dependency chain, so the
 release job cannot run with an unsigned Windows binary.
 
-The normal dispatch still requires a tag and publishes a GitHub Release after
-successful checks. The optional `dry-run` input defaults to `false`; enable it to
-build, sign, verify, and upload the workflow artifacts without publishing.
+The normal **Build & Release** dispatch accepts `mode` (`patch`, `minor`, or
+`major`, default `patch`). The root `Info.plist` is authoritative; one prepared
+commit synchronizes it with `template.json`, `package.json`, Cargo metadata,
+CLI/host contracts, and class documentation before any build starts. There is
+no separate tag, prerelease, dry-run, or publish choice. After every existing
+signing and verification gate passes, the workflow creates the tag at that
+prepared commit and publishes the GitHub Release.
 
 The proposed central policy authorizes the canary caller and
 `miyako/shadow/.github/workflows/build.yml@refs/heads/main`, for
@@ -188,7 +192,9 @@ has been signed.
 calls `cs.Shadow.Generator` and the component launches the bundled executable
 as a separate process through `4D.SystemWorker`. Install it through the 4D
 Dependency manager or by copying the component into the host's `Components/`
-folder; the CLI ships inside the component under `Resources/bin/`.
+folder; the CLI ships inside the released component under
+`shadow.4dbase/Contents/Resources/bin/`. The archive also contains
+`Contents/Info.plist`, `Contents/Project/`, and `Contents/Libraries/`.
 
 Host code uses the `Shadow` namespace; component-internal code uses
 `cs.Generator`. The public class is **`Generator`** with six methods:
@@ -366,7 +372,8 @@ shadow/
 │       ├── blur.rs         # Gaussian blur
 │       ├── composite.rs    # Canvas expansion and layer compositing
 │       └── shadow/         # One module per shadow type
-├── component/shadow/       # 4D component wrapper
+├── component/shadow/       # source 4D component wrapper (packaged under Contents/)
+├── Info.plist              # authoritative component version
 ├── tests/                  # Contract tests and fixtures
 ├── scripts/                # Build, package, and acceptance scripts
 └── docs/images/            # README artwork

@@ -19,7 +19,7 @@
 ## 2. Architecture
 
 - **CLI** (`cli/`): Rust binary that generates shadow images. JSON protocol on stdout, errors on stderr.
-- **Component** (`component/shadow/`): 4D component wrapping the CLI via `SystemWorker`.
+- **Component** (`component/shadow/`): source 4D component wrapping the CLI via `SystemWorker`; release archives place it under `shadow.4dbase/Contents/`.
 - **Tests** (`tests/`): CLI contract vectors, visual fixtures, 4D host smoke tests.
 
 ## 3. CLI Protocol
@@ -86,5 +86,26 @@ shadow/
 ├── PROJECT_CHARTER.md
 ├── template.json
 ├── package.json
+├── Info.plist          ← authoritative component version (21.0.0)
 └── workflow-contract.json
 ```
+
+## 9. Release layout and single-dispatch contract
+
+The repository-level migration explicitly overrides the old separate-bump
+requirement. `Info.plist` at the repository root is the authoritative component
+version (initially `21.0.0`); `template.json`, `package.json`, Cargo metadata,
+CLI/host contracts, and class documentation are synchronized with it by
+`scripts/bump_version.py`.
+
+**Build & Release** is the only version/release entry point. Its `mode` input
+accepts `patch`, `minor`, or `major` (default `patch`). One prepared commit is
+pushed to `main` before the existing native, signing, packaging, and verification
+jobs run; the release tag is created only after those gates pass and points to
+that prepared commit. Do not restore a separate bump dispatch or add tag,
+prerelease, dry-run, candidate, or publish inputs.
+
+Release ZIPs use `shadow.4dbase/Contents/` with explicit directory records,
+`Contents/Info.plist`, and resources/libraries below `Contents/`. Source files
+remain under `component/shadow/`; do not move or rewrite the historical tags or
+releases.

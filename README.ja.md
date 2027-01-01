@@ -132,7 +132,7 @@ cargo build --release
 ホスト側は `cs.Shadow.Generator` を呼び出し、コンポーネントがバンドルされた
 実行ファイルを `4D.SystemWorker` 経由の別プロセスとして起動します。
 4D Dependency manager またはホストの `Components/` フォルダへのコピーで
-インストールできます。CLI はコンポーネント内の `Resources/bin/` に同梱されます。
+インストールできます。CLI はリリースされたコンポーネントの `shadow.4dbase/Contents/Resources/bin/` に同梱されます。
 
 公開クラスは **`Generator`** で、メソッドは `generate`、`shadowOnly`、
 `generatePicture`、`shadowOnlyPicture`、`version`、`capabilities` の 6 つです。

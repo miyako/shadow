@@ -38,5 +38,5 @@
     "shadow-cli-windows-x64.zip"
   ],
   "workflow_file": ".github/workflows/build.yml",
-  "trigger": "workflow_dispatch with tag input (e.g. 0.1.0)"
+  "trigger": "workflow_dispatch with mode input (patch/minor/major); tag derived from Info.plist"
 }
