@@ -3,30 +3,59 @@ name: Build & Release
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Release tag (e.g. 0.1.0)"
+      mode:
+        description: "Semantic version increment applied before this release"
         required: true
-        type: string
-      prerelease:
-        description: "Mark as pre-release"
-        required: false
-        type: boolean
-        default: false
-      dry-run:
-        description: "Build and verify artifacts without publishing a GitHub Release"
-        required: false
-        type: boolean
-        default: false
+        type: choice
+        options: [patch, minor, major]
+        default: patch
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  prepare:
+    name: Bump version and prepare immutable release source
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.bump.outputs.revision }}
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bump all version surfaces and commit the prepared source
+        id: bump
+        env:
+          MODE: ${{ inputs.mode }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/bump_version.py --mode "$MODE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          python3 -c 'import subprocess; expected={"Info.plist","cli/Cargo.lock","cli/Cargo.toml","cli/src/main.rs","cli/src/protocol.rs","component/shadow/Documentation/Classes/Generator.md","package.json","template.json","tests/cli-contract.json","tests/host/Project/Sources/Methods/Smoke.4dm","tests/host/contract.json"}; actual=set(subprocess.check_output(["git","diff","--cached","--name-only"],text=True).splitlines()); assert actual == expected, (actual, expected)'
+          git commit -m "Bump component version"
+          git push origin HEAD:main
+          {
+            echo "revision=$(git rev-parse HEAD)"
+            echo "tag=$(python3 -c 'import plistlib; print(plistlib.load(open("Info.plist", "rb"))["CFBundleShortVersionString"])')"
+          } >> "$GITHUB_OUTPUT"
+
   # ───────────────────────────────────────────────────────────────────────────
   # macOS: build universal binary, code-sign with Developer ID, notarize
   # ───────────────────────────────────────────────────────────────────────────
   build-macos:
     name: macOS Universal (signed + notarized)
+    needs: prepare
     runs-on: macos-latest
     env:
       APPLE_ID: ${{ secrets.NOTARYTOOL_APPLE_ID }}
@@ -38,6 +67,8 @@ jobs:
       MACOS_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
 
       - name: Require macOS signing and notarization credentials
         run: |
@@ -197,12 +228,15 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   build-windows:
     name: Windows x64
+    needs: prepare
     runs-on: windows-latest
     outputs:
       artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
       artifact-digest: ${{ steps.unsigned.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -238,7 +272,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   package-component:
     name: Package 4D Component (shadow.zip)
-    needs: [build-macos, build-windows, sign-windows]
+    needs: [prepare, build-macos, build-windows, sign-windows]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -250,6 +284,8 @@ jobs:
       UNSIGNED_ARTIFACT_DIGEST: ${{ needs.build-windows.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
 
       - name: Download macOS artifact
         uses: actions/download-artifact@v4
@@ -334,16 +370,18 @@ jobs:
           evidence_path = Path("artifacts/windows-signed/evidence.json")
           with ZipFile(component) as archive:
               names = set(archive.namelist())
-              assert all(name.startswith("shadow.4dbase/") for name in names), "Everything must be inside shadow.4dbase/"
-              assert "shadow.4dbase/manifest.json" not in names, "manifest.json must not be present"
-              assert "shadow.4dbase/Project/shadow.4DProject" in names, "Missing shadow.4DProject"
-              assert "shadow.4dbase/Project/Sources/Classes/Generator.4dm" in names, "Missing Generator.4dm"
-              mac_binary = archive.read("shadow.4dbase/Resources/bin/macOS/shadow-cli")
+              assert all(name == "shadow.4dbase/" or name.startswith("shadow.4dbase/Contents/") for name in names), "Everything must be inside shadow.4dbase/Contents/"
+              assert "shadow.4dbase/Contents/manifest.json" not in names, "manifest.json must not be present"
+              assert "shadow.4dbase/Contents/Info.plist" in names, "Missing Contents/Info.plist"
+              assert "shadow.4dbase/Info.plist" not in names, "Info.plist must be under Contents/"
+              assert "shadow.4dbase/Contents/Project/shadow.4DProject" in names, "Missing shadow.4DProject"
+              assert "shadow.4dbase/Contents/Project/Sources/Classes/Generator.4dm" in names, "Missing Generator.4dm"
+              mac_binary = archive.read("shadow.4dbase/Contents/Resources/bin/macOS/shadow-cli")
               with ZipFile("artifacts/macos/shadow-cli-macos-universal.zip") as mac_archive:
                   assert mac_binary == mac_archive.read("shadow-cli"), "Component macOS binary differs from notarized archive"
-              binary_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe"
-              manifest_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe.manifest.json"
-              evidence_name = "shadow.4dbase/Resources/bin/Windows/shadow-cli.exe.signing-evidence.json"
+              binary_name = "shadow.4dbase/Contents/Resources/bin/Windows/shadow-cli.exe"
+              manifest_name = "shadow.4dbase/Contents/Resources/bin/Windows/shadow-cli.exe.manifest.json"
+              evidence_name = "shadow.4dbase/Contents/Resources/bin/Windows/shadow-cli.exe.signing-evidence.json"
               assert {binary_name, manifest_name, evidence_name} <= names, "Missing signed Windows binary, manifest or evidence"
               binary = archive.read(binary_name)
               manifest = json.loads(archive.read(manifest_name))
@@ -385,15 +423,15 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   release:
     name: Create GitHub Release
-    if: ${{ !inputs['dry-run'] }}
-    needs: [build-macos, build-windows, sign-windows, package-component]
+    if: github.ref == 'refs/heads/main'
+    needs: [prepare, build-macos, build-windows, sign-windows, package-component]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Require a release tag
+      - name: Require the prepared release tag
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           if [ -z "$RELEASE_TAG" ]; then
             echo "::error::A release tag is required."
@@ -401,6 +439,8 @@ jobs:
           fi
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
 
       - name: Download macOS artifact
         uses: actions/download-artifact@v4
@@ -429,13 +469,19 @@ jobs:
           test -f artifacts/windows/shadow-cli-windows-x64.zip
           test -f artifacts/component/shadow.zip
 
+      - name: Recheck tag and release availability
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: python3 -c 'import os,sys; sys.path.insert(0,"scripts"); from bump_version import ensure_available; ensure_available(".",os.environ["GITHUB_REPOSITORY"],os.environ["RELEASE_TAG"])'
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag }}
-          name: shadow-cli ${{ github.event.inputs.tag }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.revision }}
+          name: shadow-cli ${{ needs.prepare.outputs.tag }}
           generate_release_notes: true
-          prerelease: ${{ github.event.inputs.prerelease }}
+          prerelease: false
           files: |
             artifacts/macos/shadow-cli-macos-universal.zip
             artifacts/windows/shadow-cli-windows-x64.zip

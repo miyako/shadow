@@ -7,14 +7,16 @@ top-level files):
 
     shadow.zip
       └── shadow.4dbase/
-          ├── Project/
-          │   ├── shadow.4DProject
-          │   └── Sources/ ...
-          ├── Resources/
-          │   ├── bin/macOS/shadow-cli, bin/Windows/shadow-cli.exe, *.manifest.json
-          │   ├── en.lproj/syntaxEN.json
-          │   └── licenses/LICENSE.txt
-          └── Documentation/Classes/Generator.md
+          └── Contents/
+              ├── Info.plist
+              ├── Project/
+              │   ├── shadow.4DProject
+              │   └── Sources/ ...
+              ├── Resources/
+              │   ├── bin/macOS/shadow-cli, bin/Windows/shadow-cli.exe, *.manifest.json
+              │   ├── en.lproj/syntaxEN.json
+              │   └── licenses/LICENSE.txt
+              └── Documentation/Classes/Generator.md
 
 Usage:
     python3 scripts/package_component.py [--output PATH] [--no-binary]
@@ -29,6 +31,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import zipfile
 
@@ -151,19 +154,35 @@ def package(output_path, include_binary=True):
 
     file_count = 0
     with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        # Add all component files under shadow.4dbase/
+        # Explicit directory records are required by the compiled-component loader.
+        directories = {PACKAGE_DIR_NAME + "/", PACKAGE_DIR_NAME + "/Contents/"}
+        for root, dirs, files in os.walk(COMPONENT_DIR):
+            for dirname in dirs:
+                path = os.path.join(root, dirname)
+                relative = os.path.relpath(path, COMPONENT_DIR).replace(os.sep, "/")
+                directories.add(PACKAGE_DIR_NAME + "/Contents/" + relative + "/")
+        for name in sorted(directories):
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = (stat.S_IFDIR | 0o755) << 16
+            zf.writestr(info, b"")
         for root, dirs, files in os.walk(COMPONENT_DIR):
             for fname in sorted(files):
                 fpath = os.path.join(root, fname)
                 # Skip .DS_Store and other junk
                 if fname.startswith("."):
                     continue
-                # Archive path: shadow.4dbase/<path relative to component dir>
-                arcname = PACKAGE_DIR_NAME + "/" + os.path.relpath(fpath, COMPONENT_DIR).replace(os.sep, "/")
+                # Archive path: shadow.4dbase/Contents/<path relative to component dir>
+                arcname = PACKAGE_DIR_NAME + "/Contents/" + os.path.relpath(fpath, COMPONENT_DIR).replace(os.sep, "/")
                 zf.write(fpath, arcname)
                 file_count += 1
                 size = os.path.getsize(fpath)
                 print(f"  + {arcname} ({size} bytes)")
+        info_path = os.path.join(REPO_ROOT, "Info.plist")
+        if not os.path.isfile(info_path):
+            raise RuntimeError("root Info.plist is required")
+        zf.write(info_path, PACKAGE_DIR_NAME + "/Contents/Info.plist")
+        file_count += 1
 
     # Compute zip SHA256
     zip_sha = compute_sha256(output_path)

@@ -136,7 +136,7 @@ l'hôte appelle `cs.Shadow.Generator` et le composant lance l'exécutable
 fourni comme processus séparé via `4D.SystemWorker`. Installez-le via le
 gestionnaire de dépendances 4D ou en copiant le composant dans le dossier
 `Components/` de l'hôte ; la CLI est livrée dans le composant sous
-`Resources/bin/`.
+`shadow.4dbase/Contents/Resources/bin/`.
 
 Le code hôte utilise l'espace de noms `Shadow` ; le code interne du composant
 utilise `cs.Generator`. La classe publique est **`Generator`** avec six
