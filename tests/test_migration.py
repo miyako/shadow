@@ -17,7 +17,8 @@ class MigrationContractTests(unittest.TestCase):
         self.assertEqual(bump_version.next_version("21.0.0", "patch"), "21.0.1")
         self.assertEqual(bump_version.next_version("21.0.0", "minor"), "21.1.0")
         self.assertEqual(bump_version.next_version("21.0.0", "major"), "22.0.0")
-        self.assertEqual(bump_version.read_plist_version(ROOT), "21.0.0")
+        version = bump_version.read_plist_version(ROOT)
+        self.assertEqual(version, bump_version.validate_version(version))
 
     def test_package_contains_contents_layout_and_plist(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -32,7 +33,9 @@ class MigrationContractTests(unittest.TestCase):
                 self.assertIn("shadow.4dbase/Contents/Project/shadow.4DProject", names)
                 self.assertNotIn("shadow.4dbase/Project/shadow.4DProject", names)
                 info = plistlib.loads(archive.read("shadow.4dbase/Contents/Info.plist"))
-                self.assertEqual(info["CFBundleShortVersionString"], "21.0.0")
+                version = bump_version.read_plist_version(ROOT)
+                self.assertEqual(info["CFBundleShortVersionString"], version)
+                self.assertEqual(info["CFBundleVersion"], version)
 
     def test_release_is_one_plist_driven_dispatch(self):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
