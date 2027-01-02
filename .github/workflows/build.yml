@@ -480,6 +480,7 @@ jobs:
       - name: Recheck tag and release availability
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 -c 'import os,sys; sys.path.insert(0,"scripts"); from bump_version import ensure_available; ensure_available(".",os.environ["GITHUB_REPOSITORY"],os.environ["RELEASE_TAG"])'
 
       - name: Create GitHub Release
