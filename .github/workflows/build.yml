@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: write
     outputs:
       revision: ${{ steps.bump.outputs.revision }}
       tag: ${{ steps.bump.outputs.tag }}
@@ -44,10 +45,17 @@ jobs:
           git add -A
           python3 -c 'import subprocess; expected={"Info.plist","cli/Cargo.lock","cli/Cargo.toml","cli/src/main.rs","cli/src/protocol.rs","component/shadow/Documentation/Classes/Generator.md","package.json","template.json","tests/cli-contract.json","tests/host/Project/Sources/Methods/Smoke.4dm","tests/host/contract.json"}; actual=set(subprocess.check_output(["git","diff","--cached","--name-only"],text=True).splitlines()); assert actual == expected, (actual, expected)'
           git commit -m "Bump component version"
-          git push origin HEAD:main
+          TAG="$(python3 -c 'import plistlib; print(plistlib.load(open("Info.plist", "rb"))["CFBundleShortVersionString"])')"
+          BRANCH="release/bump-$TAG-${{ github.run_id }}"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "Bump component version to $TAG" \
+            --body "Prepared release source for shadow-cli $TAG."
+          gh pr merge "$BRANCH" --merge --delete-branch
+          git fetch origin main
           {
-            echo "revision=$(git rev-parse HEAD)"
-            echo "tag=$(python3 -c 'import plistlib; print(plistlib.load(open("Info.plist", "rb"))["CFBundleShortVersionString"])')"
+            echo "revision=$(git rev-parse origin/main)"
+            echo "tag=$TAG"
           } >> "$GITHUB_OUTPUT"
 
   # ───────────────────────────────────────────────────────────────────────────
