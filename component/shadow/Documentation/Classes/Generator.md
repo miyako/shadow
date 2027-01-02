@@ -128,6 +128,6 @@ $result:=$tool.generate($blob; Folder(fk temporary folder).file("photo_shadow.pn
 
 ```4d
 // Introspection
-$result:=$tool.version()       // value.version e.g. "21.0.0"
+$result:=$tool.version()       // value.version e.g. "21.0.1"
 $result:=$tool.capabilities()  // value.capabilities.types: drop, contact, curved, long, perspective, inner
 ```
